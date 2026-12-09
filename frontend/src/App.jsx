@@ -31,25 +31,37 @@ function mensagemDeErro(err) {
 
 export default function App() {
   const [logado, setLogado] = useState(temSessao);
+  const [demoSemLogin, setDemoSemLogin] = useState(false);
   const [aviso, setAviso] = useState(null);
 
   useEffect(() => quandoPerderSessao(() => {
     setAviso('Sua sessão expirou. Entre de novo.');
+    setDemoSemLogin(false);
     setLogado(false);
   }), []);
 
   function handleSair() {
     sair();
     setAviso(null);
+    setDemoSemLogin(false);
     setLogado(false);
   }
 
   function handleEntrar() {
     setAviso(null);
+    setDemoSemLogin(false);
     setLogado(true);
   }
 
-  return logado ? <Painel onSair={handleSair} /> : <Login aviso={aviso} onEntrar={handleEntrar} />;
+  return logado || demoSemLogin ? (
+    <Painel onSair={handleSair} />
+  ) : (
+    <Login
+      aviso={aviso}
+      onEntrar={handleEntrar}
+      onEntrarDemo={import.meta.env.DEV ? () => setDemoSemLogin(true) : undefined}
+    />
+  );
 }
 
 function compararLinhas(a, b, sortKey, sortDir) {

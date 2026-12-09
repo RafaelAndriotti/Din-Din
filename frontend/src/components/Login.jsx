@@ -11,7 +11,7 @@ const MENSAGEM_POR_ERRO = {
   rate_limit: 'Muitas tentativas seguidas. Espere alguns minutos e tente de novo.'
 };
 
-export default function Login({ aviso, onEntrar }) {
+export default function Login({ aviso, onEntrar, onEntrarDemo }) {
   const [modo, setModo] = useState('entrar');
   const [email, setEmail] = useState('');
   const [senha, setSenha] = useState('');
@@ -108,6 +108,15 @@ export default function Login({ aviso, onEntrar }) {
               {criando ? 'Entrar' : 'Criar conta'}
             </button>
           </p>
+
+          {onEntrarDemo && (
+            <div className="auth-troca">
+              <span>API desligada?</span>
+              <button type="button" className="btn btn-secondary btn-xs" onClick={onEntrarDemo} disabled={enviando}>
+                Testar planilha com dados de exemplo
+              </button>
+            </div>
+          )}
         </section>
       </main>
     </div>
