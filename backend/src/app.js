@@ -37,6 +37,8 @@ export function criarApp() {
     })); // O4: teto geral por IP (sem descontar bundles estáticos em /assets/)
     // Antes das rotas: o site é público; só os dados exigem token. Em "/" entrega o index.html.
     app.use(express.static(FRONT));
+    // Importação em lote de planilhas aceita até 256kb; demais rotas mantêm teto estrito de 16kb.
+    app.use('/despesas/importar', express.json({ limit: '256kb' }));
     app.use(express.json({ limit: '16kb' }));
 
     routes(app);

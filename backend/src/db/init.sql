@@ -43,6 +43,7 @@ CREATE TABLE IF NOT EXISTS despesas (
   status            TEXT NOT NULL DEFAULT 'PENDENTE', -- 'PAGO' ou 'PENDENTE'
   tipo              TEXT NOT NULL DEFAULT 'SAIDA', -- 'ENTRADA' ou 'SAIDA'
   mes               DATE NOT NULL DEFAULT date_trunc('month', current_date)::date, -- sempre o dia 1
+  data_registro     DATE NOT NULL DEFAULT current_date, -- dia em que o lançamento ocorreu/foi registrado
   parcela_atual     INTEGER, -- 1..parcelas numa compra parcelada; NULL fora dela
   compra_id         UUID     -- liga as parcelas da mesma compra (uma linha por mês)
 );
@@ -68,6 +69,7 @@ ALTER TABLE categorias DROP CONSTRAINT IF EXISTS categorias_nome_key;
 -- Meses, entradas e parcelas (2026-11-24).
 ALTER TABLE despesas ADD COLUMN IF NOT EXISTS tipo TEXT NOT NULL DEFAULT 'SAIDA';
 ALTER TABLE despesas ADD COLUMN IF NOT EXISTS mes DATE NOT NULL DEFAULT date_trunc('month', current_date)::date;
+ALTER TABLE despesas ADD COLUMN IF NOT EXISTS data_registro DATE NOT NULL DEFAULT current_date;
 ALTER TABLE despesas ADD COLUMN IF NOT EXISTS parcela_atual INTEGER;
 ALTER TABLE despesas ADD COLUMN IF NOT EXISTS compra_id UUID;
 

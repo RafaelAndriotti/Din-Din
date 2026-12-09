@@ -15,6 +15,11 @@ class DespesasController {
         return res.status(201).json(criada);
     }
 
+    static async importarDespesas(req, res) {
+        const criadas = await DespesaModel.importarEmLote(req.usuarioId, req.validacao.body.lancamentos);
+        return res.status(201).json({ importados: criadas.length, lancamentos: criadas });
+    }
+
     static async listarDespesasPorId(req, res) {
         const despesa = await DespesaModel.buscarPorId(req.validacao.params.id, req.usuarioId);
 
