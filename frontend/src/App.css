@@ -845,6 +845,11 @@
   color: var(--carbon);
 }
 
+.val.is-entrada,
+.item-val.is-entrada {
+  color: var(--pago);
+}
+
 /* Linha paga: tinta suave para leitura histórica limpa (sem riscar o texto). */
 .is-paid .desc-btn,
 .is-paid .item-title {
