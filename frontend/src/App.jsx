@@ -6,16 +6,17 @@ import ExpenseFilters from './components/ExpenseFilters';
 import ExpenseList, { LoadError } from './components/ExpenseList';
 import ExpenseModal from './components/ExpenseModal';
 import ExpenseDetailsModal from './components/ExpenseDetailsModal';
+import ImportModal from './components/ImportModal';
 import Login from './components/Login';
 import Toast from './components/Toast';
 import useDelayedFlag from './hooks/useDelayedFlag';
 import {
-  getDespesas, getCategorias, createDespesa, updateDespesa, deleteDespesa,
+  getDespesas, getCategorias, createDespesa, updateDespesa, deleteDespesa, importarDespesasEmLote,
   temSessao, sair, quandoPerderSessao
 } from './services/api';
 import { isPago } from './utils/format';
 import { isEntrada, rotuloMetodo, rotuloStatus } from './utils/despesas';
-import { mesAtual } from './utils/meses';
+import { mesAtual, rotuloMes } from './utils/meses';
 import './App.css';
 
 const TOAST_DURACAO = 5000;
@@ -127,6 +128,9 @@ function Painel({ onSair }) {
 
   // Rastreia todas as exclusões aguardando expiração do "Desfazer" ou ainda em voo na rede.
   const pendingDeletesRef = useRef(new Map());
+  // Em modo demonstração (API offline), guarda em memória lançamentos importados/criados por mês.
+  const demoExtrasPorMesRef = useRef(new Map());
+  const demoSeqRef = useRef(10_000);
 
   const toastRef = useRef(null);
   const toastSeq = useRef(0);
@@ -169,7 +173,10 @@ function Painel({ onSair }) {
 
   const aplicarDespesas = useCallback((pedido, resultado) => {
     if (resultado.data) {
-      setDespesas(resultado.data.filter((d) => !estaPendenteDeExclusao(d)));
+      const base = resultado.data;
+      const extrasDemo = resultado.isFallback ? (demoExtrasPorMesRef.current.get(pedido) || []) : [];
+      const combinadas = [...extrasDemo, ...base];
+      setDespesas(combinadas.filter((d) => !estaPendenteDeExclusao(d)));
       setMesCarregado(pedido);
       mesCarregadoRef.current = pedido;
       setStatus(resultado.isFallback ? 'demo' : 'ready');
@@ -286,6 +293,56 @@ function Painel({ onSair }) {
 
   const closeModal = useCallback(() => setModal(null), []);
   const openNew = useCallback(() => setModal({ type: 'form' }), []);
+  const openImport = useCallback(() => setModal({ type: 'import' }), []);
+
+  async function handleImport(lancamentos) {
+    if (status === 'demo') {
+      const criadosDemo = lancamentos.map((l) => {
+        demoSeqRef.current += 1;
+        return {
+          ...l,
+          id: demoSeqRef.current,
+          mes: l.mes || mesRef.current,
+          parcelaAtual: null,
+          compraId: null
+        };
+      });
+
+      criadosDemo.forEach((item) => {
+        const listaMes = demoExtrasPorMesRef.current.get(item.mes) || [];
+        demoExtrasPorMesRef.current.set(item.mes, [item, ...listaMes]);
+      });
+
+      const doMesAberto = criadosDemo.filter((d) => d.mes === mesRef.current);
+      if (doMesAberto.length > 0) {
+        setDespesas((prev) => [...doMesAberto, ...prev]);
+      } else if (criadosDemo[0]?.mes) {
+        irParaMes(criadosDemo[0].mes);
+      }
+
+      showToast({
+        message: `${criadosDemo.length} lançamentos importados no modo demonstração.`
+      });
+      return;
+    }
+
+    const importados = await importarDespesasEmLote(lancamentos);
+    const doMesAberto = importados.filter((d) => !d.mes || d.mes === mesRef.current);
+
+    if (doMesAberto.length > 0) {
+      setDespesas((prev) => [...doMesAberto, ...prev]);
+      showToast({
+        message: `${importados.length} ${importados.length === 1 ? 'lançamento importado' : 'lançamentos importados'} com sucesso.`
+      });
+    } else if (importados[0]?.mes) {
+      const mesDestino = importados[0].mes;
+      showToast({
+        message: `${importados.length} lançamentos importados em ${rotuloMes(mesDestino)}.`,
+        actionLabel: `Abrir ${rotuloMes(mesDestino)}`,
+        onAction: () => irParaMes(mesDestino)
+      });
+    }
+  }
 
   async function handleSave(payload, id) {
     if (id != null) {
@@ -562,6 +619,7 @@ function Painel({ onSair }) {
         mes={mes}
         onChangeMes={irParaMes}
         onOpenModal={openNew}
+        onOpenImport={openImport}
         onRefresh={loadData}
         refreshing={loading}
         onSair={handleLogout}
@@ -603,6 +661,14 @@ function Painel({ onSair }) {
           mes={mes}
           onClose={closeModal}
           onSave={handleSave}
+        />
+      )}
+
+      {modal?.type === 'import' && (
+        <ImportModal
+          mes={mes}
+          onClose={closeModal}
+          onImport={handleImport}
         />
       )}
 
