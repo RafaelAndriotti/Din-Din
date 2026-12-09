@@ -9,10 +9,11 @@ export const despesaBase = z.object({
                 .trim()
                 .min(1)
                 .max(100),
+    // Alinhado ao VARCHAR(50) de categorias.nome para aceitar qualquer categoria cadastrada.
     categoria: z.string()
                 .trim()
                 .min(1)
-                .max(20),
+                .max(50),
     status: z.enum(['PAGO', 'PENDENTE'])
             .default('PENDENTE'),
     valor: z.number()
@@ -27,7 +28,7 @@ export const despesaBase = z.object({
 export const despesaAVista = despesaBase.extend({
     tipo: z.literal('SAIDA'),
     metodoPagamento: z.enum(['PIX', 'DEBITO'])
-}).transform((d) => ({ ...d, parcelas: 1 })) //Forcando o valor da parcelas sempre ser 1 para compras a vista
+}).transform((d) => ({ ...d, parcelas: 1 })) // Força parcelas = 1 para compras à vista
 
 export const despesaCredito = despesaBase.extend({
     tipo: z.literal('SAIDA'),
@@ -54,10 +55,19 @@ function tipoPadrao(body) {
     return body;
 }
 
+// Impede que uma compra parcelada válida gere parcelas de R$ 0,00 (ex.: R$ 0,01 em 2x).
 export const despesaSchema = z.preprocess(
     tipoPadrao,
     z.discriminatedUnion('tipo', [entradaSchema, saidaSchema])
-);
+).refine((d) => {
+    if (!(d.valor > 0 && Number.isInteger(d.parcelas) && d.parcelas >= 1 && d.parcelas <= 48)) {
+        return true;
+    }
+    return Math.round(d.valor * 100) >= d.parcelas;
+}, {
+    message: 'Cada parcela precisa ter pelo menos R$ 0,01',
+    path: ['parcelas']
+});
 
 
 export default despesaSchema;
