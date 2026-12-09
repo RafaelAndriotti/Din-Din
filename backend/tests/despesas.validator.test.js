@@ -86,6 +86,14 @@ describe('despesaSchema - parcelas no CREDITO', () => {
     });
 
     it.each([
+        ['aceita 48 parcelas quando há ao menos 1 centavo por parcela', { valor: 0.48, parcelas: 48 }, []],
+        ['rejeita parcela que geraria R$ 0,00 (centavos < parcelas)', { valor: 0.01, parcelas: 2 }, ['parcelas']],
+        ['rejeita R$ 0,10 em 12x (geraria parcelas de R$ 0,00)', { valor: 0.10, parcelas: 12 }, ['parcelas']]
+    ])('%s', (_, alteracao, esperado) => {
+        expect(camposComErro({ ...credito, ...alteracao })).toEqual(esperado);
+    });
+
+    it.each([
         ['ausente', undefined],
         ['zero', 0],
         ['negativa', -3],
@@ -134,7 +142,7 @@ describe('despesaSchema - textos e status', () => {
         ['descricao com 101 caracteres', { descricao: 'a'.repeat(101) }, 'descricao'],
         ['categoria vazia', { categoria: '' }, 'categoria'],
         ['categoria só com espaços', { categoria: '   ' }, 'categoria'],
-        ['categoria com 21 caracteres', { categoria: 'a'.repeat(21) }, 'categoria'],
+        ['categoria com 51 caracteres', { categoria: 'a'.repeat(51) }, 'categoria'],
         ['status fora da lista', { status: 'talvez' }, 'status'],
         ['status minúsculo', { status: 'pago' }, 'status']
     ])('rejeita %s', (_, alteracao, campo) => {
