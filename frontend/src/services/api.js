@@ -14,10 +14,10 @@ const CHAVE_TOKEN = 'din-din-token';
 // Dados de exemplo usados só em desenvolvimento, quando o backend não está de pé.
 // Aparecem em qualquer mês que a pessoa abrir.
 const FALLBACK_DESPESAS = [
-  { id: 4, tipo: 'ENTRADA', descricao: 'Salário', valor: 5200.0, categoria: 'Salário', metodoPagamento: null, parcelas: 1, status: 'PAGO' },
-  { id: 1, descricao: 'Supermercado Mensal', valor: 450.0, categoria: 'Alimentação', metodoPagamento: 'PIX', parcelas: 1, status: 'PAGO' },
-  { id: 2, descricao: 'Conta de Energia', valor: 185.3, categoria: 'Moradia', metodoPagamento: 'DEBITO', parcelas: 1, status: 'PENDENTE' },
-  { id: 3, descricao: 'Notebook para Trabalho', valor: 360.0, categoria: 'Tecnologia', metodoPagamento: 'CREDITO', parcelas: 10, parcelaAtual: 1, compraId: 'demo', status: 'PENDENTE' }
+  { id: 4, dia: '05', tipo: 'ENTRADA', descricao: 'Salário', valor: 5200.0, categoria: 'Salário', metodoPagamento: null, parcelas: 1, status: 'PAGO' },
+  { id: 1, dia: '07', descricao: 'Supermercado Mensal', valor: 450.0, categoria: 'Alimentação', metodoPagamento: 'PIX', parcelas: 1, status: 'PAGO' },
+  { id: 2, dia: '10', descricao: 'Conta de Energia', valor: 185.3, categoria: 'Moradia', metodoPagamento: 'DEBITO', parcelas: 1, status: 'PENDENTE' },
+  { id: 3, dia: '12', descricao: 'Notebook para Trabalho', valor: 360.0, categoria: 'Tecnologia', metodoPagamento: 'CREDITO', parcelas: 10, parcelaAtual: 1, compraId: 'demo', status: 'PENDENTE' }
 ];
 
 // kind: 'network' (sem conexão), 'validation' (400), 'auth' (401), 'not_found' (404),
@@ -128,6 +128,12 @@ async function request(url, options = {}) {
 // Linhas antigas: status minúsculo e métodos com nome por extenso viram os valores do contrato.
 // Método sem equivalente (ex.: "Boleto") fica como veio, para exibir e forçar a troca na edição.
 function normalizarDespesa(d) {
+  const dataTexto = typeof d.dataRegistro === 'string'
+    ? d.dataRegistro.slice(0, 10)
+    : typeof d.criadoEm === 'string'
+      ? d.criadoEm.slice(0, 10)
+      : null;
+
   return {
     ...d,
     valor: Number(d.valor) || 0,
@@ -136,6 +142,7 @@ function normalizarDespesa(d) {
     tipo: d.tipo === 'ENTRADA' ? 'ENTRADA' : 'SAIDA',
     parcelaAtual: d.parcelaAtual ?? null,
     compraId: d.compraId ?? null,
+    dataRegistro: dataTexto,
     metodoPagamento: normalizarMetodo(d.metodoPagamento) ?? d.metodoPagamento
   };
 }
@@ -170,7 +177,11 @@ export async function getDespesas(mes = mesAtual()) {
   } catch (error) {
     if (error.kind === 'network' && import.meta.env.DEV) {
       console.warn('Backend inacessível. Exibindo dados de exemplo. Suba a API com: npm run dev');
-      return { data: FALLBACK_DESPESAS.map((d) => normalizarDespesa({ ...d, mes })), isFallback: true, error };
+      return {
+        data: FALLBACK_DESPESAS.map(({ dia, ...d }) => normalizarDespesa({ ...d, mes, dataRegistro: `${mes}-${dia}` })),
+        isFallback: true,
+        error
+      };
     }
     return { data: null, isFallback: false, error };
   }

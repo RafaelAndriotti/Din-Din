@@ -10,12 +10,12 @@ const FOCAVEIS = [
 ].join(',');
 
 // Comportamento de modal acessível:
-// - Esc fecha;
+// - Esc fecha (exceto enquanto canCloseRef bloquear durante salvamento);
 // - Tab e Shift+Tab ficam presos dentro do modal;
 // - foco inicial no elemento indicado (ou no primeiro focável);
 // - ao fechar, o foco volta para quem abriu (ou para um fallback, se ele sumiu);
 // - a página de fundo não rola enquanto o modal está aberto.
-export default function useDialog({ dialogRef, initialFocusRef, onClose, fallbackFocusId = 'lista-titulo' }) {
+export default function useDialog({ dialogRef, initialFocusRef, onClose, canCloseRef, fallbackFocusId = 'lista-titulo' }) {
   const onCloseRef = useRef(onClose);
 
   useEffect(() => {
@@ -34,6 +34,7 @@ export default function useDialog({ dialogRef, initialFocusRef, onClose, fallbac
     function handleKeyDown(e) {
       if (e.key === 'Escape') {
         e.stopPropagation();
+        if (canCloseRef && !canCloseRef.current) return;
         onCloseRef.current?.();
         return;
       }
@@ -68,7 +69,5 @@ export default function useDialog({ dialogRef, initialFocusRef, onClose, fallbac
         document.getElementById(fallbackFocusId)?.focus();
       }
     };
-    // Refs e id são estáveis: na prática roda uma vez por abertura,
-    // porque o componente do modal só é montado quando está aberto.
-  }, [dialogRef, initialFocusRef, fallbackFocusId]);
+  }, [dialogRef, initialFocusRef, canCloseRef, fallbackFocusId]);
 }

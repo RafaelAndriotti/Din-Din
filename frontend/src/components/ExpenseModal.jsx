@@ -18,15 +18,13 @@ import {
   normalizarStatus,
   statusPadrao
 } from '../utils/despesas';
-import { rotuloMes } from '../utils/meses';
+import { dataPadraoDoMes, ehDataISOValida, rotuloMes } from '../utils/meses';
 
 const OUTRA = '__outra__';
 const ULTIMO_METODO_KEY = 'dindin:ultimoMetodo';
 const MAX_CHIPS_CATEGORIA = 6;
 const MAX_PARCELAS = LIMITES.parcelasMax;
 
-// Mensagens amigáveis para campos recusados pelo backend (400 do Zod).
-// Os textos do Zod (em inglês, técnicos) não vão para a tela.
 const ERRO_SERVIDOR_POR_CAMPO = {
   descricao: `O servidor recusou a descrição. Use de 1 a ${LIMITES.descricao} caracteres.`,
   valor: 'O servidor recusou o valor. Use de R$ 0,01 a R$ 10.000,00, com até 2 casas.',
@@ -35,7 +33,8 @@ const ERRO_SERVIDOR_POR_CAMPO = {
   parcelas: 'O servidor recusou o número de parcelas.',
   status: 'O servidor recusou o status.',
   tipo: 'O servidor recusou o tipo. Escolha entrada ou saída.',
-  mes: 'O servidor recusou o mês do lançamento.'
+  mes: 'O servidor recusou o mês do lançamento.',
+  dataRegistro: 'O servidor recusou a data do registro.'
 };
 
 const TIPOS = [
@@ -45,7 +44,6 @@ const TIPOS = [
 
 function lerUltimoMetodo() {
   try {
-    // Aceita também valores antigos salvos ("Cartão de Crédito").
     return normalizarMetodo(localStorage.getItem(ULTIMO_METODO_KEY)) || 'PIX';
   } catch {
     return 'PIX';
@@ -56,12 +54,10 @@ function salvarUltimoMetodo(metodo) {
   try {
     localStorage.setItem(ULTIMO_METODO_KEY, metodo);
   } catch {
-    // localStorage indisponível (modo privado): só não lembramos o método.
+    // Modo privado: segue em memória.
   }
 }
 
-// As categorias mais usadas primeiro, até 6 chips. Na edição, a categoria atual sempre aparece.
-// Entradas têm sugestões próprias (salário, freelance...) e contam só o uso entre entradas.
 function montarCategorias(tipo, categoriasApi, lancamentos, atual) {
   const entrada = tipo === 'ENTRADA';
   const despesas = lancamentos.filter((d) => isEntrada(d) === entrada);
@@ -98,21 +94,20 @@ function montarRankings(categoriasApi, lancamentos, despesa) {
   };
 }
 
-// Entrada nova nasce "recebida"; saída segue a forma de pagamento.
 function statusInicial(tipo, metodo) {
   return tipo === 'ENTRADA' ? 'PAGO' : statusPadrao(metodo);
 }
 
-function estadoInicial(despesa, rankings, tipoNovo = 'SAIDA') {
+function estadoInicial(despesa, rankings, mes, tipoNovo = 'SAIDA') {
   if (despesa) {
     const categoriasChips = rankings[isEntrada(despesa) ? 'ENTRADA' : 'SAIDA'];
     return {
       tipo: isEntrada(despesa) ? 'ENTRADA' : 'SAIDA',
+      dataRegistro: despesa.dataRegistro || dataPadraoDoMes(despesa.mes || mes),
       valor: formatDecimal(despesa.valor),
       descricao: despesa.descricao || '',
       categoria: despesa.categoria || categoriasChips[0] || OUTRA,
       outraCategoria: '',
-      // Método antigo sem equivalente (ex.: "Boleto") deixa o campo vazio: a pessoa precisa escolher.
       metodo: normalizarMetodo(despesa.metodoPagamento) || '',
       parcelas: Math.min(MAX_PARCELAS, Math.max(1, Number(despesa.parcelas) || 1)),
       status: normalizarStatus(despesa.status),
@@ -122,6 +117,7 @@ function estadoInicial(despesa, rankings, tipoNovo = 'SAIDA') {
   const metodo = lerUltimoMetodo();
   return {
     tipo: tipoNovo,
+    dataRegistro: dataPadraoDoMes(mes),
     valor: '',
     descricao: '',
     categoria: rankings[tipoNovo][0] || OUTRA,
@@ -133,10 +129,8 @@ function estadoInicial(despesa, rankings, tipoNovo = 'SAIDA') {
   };
 }
 
-// mes: o mês aberto na tela ('AAAA-MM'). Um lançamento novo é registrado nele.
 export default function ExpenseModal({ despesa, categorias, despesas, mes, onClose, onSave }) {
   const isEdit = Boolean(despesa);
-  // Parcela de uma compra: tipo, forma de pagamento e parcelas são da compra e não mudam aqui.
   const isParcela = Boolean(despesa?.compraId);
   const dialogRef = useRef(null);
   const formRef = useRef(null);
@@ -145,11 +139,16 @@ export default function ExpenseModal({ despesa, categorias, despesas, mes, onClo
   const intentRef = useRef('close');
   const ultimaIntencaoRef = useRef('close');
   const focarErroRef = useRef(false);
+  const submittingRef = useRef(false);
+  const canCloseRef = useRef(true);
 
-  useDialog({ dialogRef, initialFocusRef: valorRef, onClose });
+  function fecharSeguro() {
+    if (submittingRef.current) return;
+    onClose();
+  }
 
-  // Ranking calculado ao abrir, para os chips não mudarem de lugar enquanto a pessoa preenche.
-  // Só recalcula se a lista de /categorias chegar depois que o modal abriu.
+  useDialog({ dialogRef, initialFocusRef: valorRef, onClose: fecharSeguro, canCloseRef });
+
   const [rankings, setRankings] = useState(() => montarRankings(categorias, despesas, despesa));
   const [categoriasBase, setCategoriasBase] = useState(categorias);
   if (categorias !== categoriasBase) {
@@ -157,15 +156,16 @@ export default function ExpenseModal({ despesa, categorias, despesas, mes, onClo
     setRankings(montarRankings(categorias, despesas, despesa));
   }
 
-  const [form, setForm] = useState(() => estadoInicial(despesa, rankings));
+  const [form, setForm] = useState(() => estadoInicial(despesa, rankings, mes));
   const entrada = form.tipo === 'ENTRADA';
   const ranking = rankings[form.tipo];
-  const mesDoLancamento = isEdit ? despesa.mes : mes;
+  const mesDoLancamento = ehDataISOValida(form.dataRegistro)
+    ? form.dataRegistro.slice(0, 7)
+    : (isEdit ? despesa.mes : mes);
   const [errors, setErrors] = useState({});
   const [generalError, setGeneralError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  // Leva o foco ao primeiro campo inválido depois que os erros aparecem na tela.
   useEffect(() => {
     if (!focarErroRef.current) return;
     focarErroRef.current = false;
@@ -175,7 +175,6 @@ export default function ExpenseModal({ despesa, categorias, despesas, mes, onClo
     alvo?.focus();
   }, [errors]);
 
-  // A categoria selecionada sempre aparece como chip, mesmo fora do ranking.
   const categoriasChips =
     form.categoria !== OUTRA && !ranking.some((n) => n.toLowerCase() === form.categoria.toLowerCase())
       ? [...ranking, form.categoria]
@@ -183,13 +182,10 @@ export default function ExpenseModal({ despesa, categorias, despesas, mes, onClo
 
   const metodoAntigo = isEdit && !normalizarMetodo(despesa.metodoPagamento) ? despesa.metodoPagamento : '';
 
-  // Parcelas só para cartão de crédito. Na edição, preserva parcelas antigas de outros métodos.
-  // Entrada não tem forma de pagamento; numa parcela, esses campos são da compra.
+  // Divisão em múltiplas parcelas mensais só acontece na criação (POST /despesas).
+  // Na edição (PUT /despesas/:id), edita-se o valor e dados desta linha sem fingir novo parcelamento.
   const mostrarPagamento = !entrada && !isParcela;
-  const mostrarParcelas =
-    mostrarPagamento &&
-    (isCartaoCredito(form.metodo) ||
-      (isEdit && form.metodo === normalizarMetodo(despesa.metodoPagamento) && Number(despesa.parcelas) > 1));
+  const mostrarParcelas = !isEdit && mostrarPagamento && isCartaoCredito(form.metodo);
 
   const valorNumero = parseValor(form.valor);
 
@@ -202,7 +198,6 @@ export default function ExpenseModal({ despesa, categorias, despesas, mes, onClo
     setForm((f) => ({
       ...f,
       tipo,
-      // A categoria escolhida raramente serve para o outro tipo: volta à primeira sugestão.
       categoria: f.categoria === OUTRA ? OUTRA : rankings[tipo][0] || OUTRA,
       status: f.statusTocado ? f.status : statusInicial(tipo, f.metodo)
     }));
@@ -221,6 +216,7 @@ export default function ExpenseModal({ despesa, categorias, despesas, mes, onClo
 
   function validar() {
     const e = {};
+    if (!ehDataISOValida(form.dataRegistro)) e.dataRegistro = 'Informe uma data válida.';
     if (Number.isNaN(valorNumero)) e.valor = 'Informe um valor válido, como 1.234,56.';
     else if (valorNumero <= 0) e.valor = 'Informe um valor maior que zero.';
     else if (valorNumero > LIMITES.valorMaximo) e.valor = 'O valor máximo é R$ 10.000,00.';
@@ -240,15 +236,20 @@ export default function ExpenseModal({ despesa, categorias, despesas, mes, onClo
         : 'Escolha a forma de pagamento.';
     }
 
-    if (mostrarParcelas && !(Number.isInteger(form.parcelas) && form.parcelas >= 1 && form.parcelas <= MAX_PARCELAS)) {
-      e.parcelas = `Escolha de 1 a ${MAX_PARCELAS} parcelas.`;
+    if (mostrarParcelas) {
+      if (!(Number.isInteger(form.parcelas) && form.parcelas >= 1 && form.parcelas <= MAX_PARCELAS)) {
+        e.parcelas = `Escolha de 1 a ${MAX_PARCELAS} parcelas.`;
+      } else if (!Number.isNaN(valorNumero) && valorNumero > 0 && Math.round(valorNumero * 100) < form.parcelas) {
+        e.parcelas = 'Cada parcela precisa ter pelo menos R$ 0,01.';
+      }
     }
     return e;
   }
 
   function limparParaNova() {
     setForm((f) => ({
-      ...estadoInicial(null, rankings, f.tipo),
+      ...estadoInicial(null, rankings, mes, f.tipo),
+      dataRegistro: f.dataRegistro,
       categoria: f.categoria,
       outraCategoria: f.outraCategoria,
       metodo: f.metodo,
@@ -261,6 +262,8 @@ export default function ExpenseModal({ despesa, categorias, despesas, mes, onClo
 
   async function handleSubmit(e) {
     e.preventDefault();
+    if (submittingRef.current) return;
+
     const intencao = intentRef.current;
     intentRef.current = 'close';
     ultimaIntencaoRef.current = intencao;
@@ -274,42 +277,59 @@ export default function ExpenseModal({ despesa, categorias, despesas, mes, onClo
     }
     setErrors({});
 
-    // Numa parcela, o servidor mantém forma de pagamento e parcelas; mandamos os valores
-    // atuais só porque o contrato pede o corpo completo.
     const payload = {
       tipo: form.tipo,
+      dataRegistro: form.dataRegistro,
       mes: mesDoLancamento,
       descricao: form.descricao.trim(),
       valor: valorNumero,
       categoria: form.categoria === OUTRA ? form.outraCategoria.trim() : form.categoria,
-      metodoPagamento: isParcela ? despesa.metodoPagamento : form.metodo,
+      metodoPagamento: isParcela ? (normalizarMetodo(despesa.metodoPagamento) || 'CREDITO') : form.metodo,
       parcelas: isParcela ? despesa.parcelas : mostrarParcelas ? form.parcelas : 1,
       status: form.status
     };
 
+    submittingRef.current = true;
+    canCloseRef.current = false;
     setSubmitting(true);
+
     try {
       await onSave(payload, despesa?.id);
       if (!isEdit && !entrada) salvarUltimoMetodo(form.metodo);
+      submittingRef.current = false;
+      canCloseRef.current = true;
       setSubmitting(false);
       if (intencao === 'again') limparParaNova();
       else onClose();
     } catch (err) {
+      submittingRef.current = false;
+      canCloseRef.current = true;
       setSubmitting(false);
+
       if (err.kind === 'validation') {
+        const camposVisiveis = new Set(['valor', 'descricao', 'categoria', 'status', 'dataRegistro']);
+        if (!isParcela) camposVisiveis.add('tipo');
+        if (mostrarPagamento) camposVisiveis.add('metodoPagamento');
+        if (mostrarParcelas) camposVisiveis.add('parcelas');
+
         const porCampo = {};
+        const ocultos = [];
         err.issues.forEach((issue) => {
           const campo = issue.path?.[0];
-          if (ERRO_SERVIDOR_POR_CAMPO[campo]) porCampo[campo] = ERRO_SERVIDOR_POR_CAMPO[campo];
+          const msg = ERRO_SERVIDOR_POR_CAMPO[campo];
+          if (msg && camposVisiveis.has(campo)) porCampo[campo] = msg;
+          else if (msg) ocultos.push(msg);
         });
+
         if (Object.keys(porCampo).length > 0) {
           focarErroRef.current = true;
           setErrors(porCampo);
+          if (ocultos.length > 0) setGeneralError(ocultos[0]);
           return;
         }
-        setGeneralError('O servidor recusou os dados. Revise os campos e tente de novo.');
+        setGeneralError(ocultos[0] || 'O servidor recusou os dados. Revise os campos e tente de novo.');
       } else if (err.kind === 'not_found') {
-        setGeneralError('Esse lançamento não existe mais. Feche e recarregue a lista.');
+        setGeneralError('Esse lançamento não existe mais. Feche e recarregue a planilha.');
       } else if (err.kind === 'network') {
         setGeneralError('Sem conexão com o servidor. O lançamento não foi salvo.');
       } else {
@@ -350,15 +370,15 @@ export default function ExpenseModal({ despesa, categorias, despesas, mes, onClo
   ];
 
   return (
-    <div className="modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && fecharSeguro()}>
       <div className="modal" ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="modal-despesa-titulo">
         <div className="sheet-grip" aria-hidden="true" />
         <div className="modal-head">
           <h2 id="modal-despesa-titulo">
             {isEdit ? (entrada ? 'Editar entrada' : 'Editar despesa') : 'Novo lançamento'}
           </h2>
-          <button type="button" className="icon-btn" aria-label="Fechar" onClick={onClose}>
-            <X size={20} aria-hidden="true" />
+          <button type="button" className="icon-btn sm-box" aria-label="Fechar" onClick={fecharSeguro} disabled={submitting}>
+            <X size={18} aria-hidden="true" />
           </button>
         </div>
 
@@ -366,7 +386,7 @@ export default function ExpenseModal({ despesa, categorias, despesas, mes, onClo
           <div className="modal-body">
             {generalError && (
               <div className="form-alert" role="alert">
-                <CircleAlert size={18} aria-hidden="true" />
+                <CircleAlert size={17} aria-hidden="true" />
                 <span>{generalError}</span>
                 <button type="button" className="toast-action" onClick={tentarDeNovo} disabled={submitting}>
                   Tentar de novo
@@ -376,7 +396,7 @@ export default function ExpenseModal({ despesa, categorias, despesas, mes, onClo
 
             {mesDoLancamento && (
               <p className="hint modal-mes">
-                {isEdit ? 'Lançado em' : 'Será lançado em'} <b>{rotuloMes(mesDoLancamento)}</b>
+                {isEdit ? 'Competência:' : 'Será lançado em'} <b>{rotuloMes(mesDoLancamento)}</b>
                 {isParcela && ` · parcela ${despesa.parcelaAtual} de ${despesa.parcelas}`}
               </p>
             )}
@@ -422,19 +442,34 @@ export default function ExpenseModal({ despesa, categorias, despesas, mes, onClo
               {mensagemErro('valor')}
             </div>
 
-            <div className="field">
-              <label htmlFor="campo-descricao">Descrição</label>
-              <input
-                id="campo-descricao"
-                className={`input ${errors.descricao ? 'invalid' : ''}`}
-                placeholder={entrada ? 'Ex.: salário, freela, venda' : 'Ex.: aluguel, mercado, farmácia'}
-                autoComplete="off"
-                maxLength={LIMITES.descricao}
-                value={form.descricao}
-                onChange={(e) => atualizar('descricao', e.target.value)}
-                {...erroProps('descricao')}
-              />
-              {mensagemErro('descricao')}
+            <div className="row-2">
+              <div className="field">
+                <label htmlFor="campo-descricao">Descrição</label>
+                <input
+                  id="campo-descricao"
+                  className={`input ${errors.descricao ? 'invalid' : ''}`}
+                  placeholder={entrada ? 'Ex.: salário, freela, venda' : 'Ex.: aluguel, mercado, farmácia'}
+                  autoComplete="off"
+                  maxLength={LIMITES.descricao}
+                  value={form.descricao}
+                  onChange={(e) => atualizar('descricao', e.target.value)}
+                  {...erroProps('descricao')}
+                />
+                {mensagemErro('descricao')}
+              </div>
+
+              <div className="field">
+                <label htmlFor="campo-data">Data do registro</label>
+                <input
+                  id="campo-data"
+                  type="date"
+                  className={`input money ${errors.dataRegistro ? 'invalid' : ''}`}
+                  value={form.dataRegistro}
+                  onChange={(e) => atualizar('dataRegistro', e.target.value)}
+                  {...erroProps('dataRegistro')}
+                />
+                {mensagemErro('dataRegistro')}
+              </div>
             </div>
 
             <div className="field">
@@ -469,27 +504,27 @@ export default function ExpenseModal({ despesa, categorias, despesas, mes, onClo
             </div>
 
             {mostrarPagamento && (
-            <div className="field">
-              <span className="field-label" id="rotulo-metodo">Forma de pagamento</span>
-              <ChipGroup
-                options={METODOS_PAGAMENTO.map((m) => ({ value: m, label: ROTULOS_METODO[m] }))}
-                value={form.metodo}
-                onChange={trocarMetodo}
-                labelledBy="rotulo-metodo"
-                invalid={Boolean(errors.metodoPagamento)}
-                describedBy={
-                  [errors.metodoPagamento && 'erro-metodoPagamento', metodoAntigo && !form.metodo && 'aviso-metodo']
-                    .filter(Boolean)
-                    .join(' ') || undefined
-                }
-              />
-              {metodoAntigo && !form.metodo && !errors.metodoPagamento && (
-                <span className="hint" id="aviso-metodo">
-                  Esta despesa usava "{metodoAntigo}", que não é mais aceito. Escolha uma das opções.
-                </span>
-              )}
-              {mensagemErro('metodoPagamento')}
-            </div>
+              <div className="field">
+                <span className="field-label" id="rotulo-metodo">Forma de pagamento</span>
+                <ChipGroup
+                  options={METODOS_PAGAMENTO.map((m) => ({ value: m, label: ROTULOS_METODO[m] }))}
+                  value={form.metodo}
+                  onChange={trocarMetodo}
+                  labelledBy="rotulo-metodo"
+                  invalid={Boolean(errors.metodoPagamento)}
+                  describedBy={
+                    [errors.metodoPagamento && 'erro-metodoPagamento', metodoAntigo && !form.metodo && 'aviso-metodo']
+                      .filter(Boolean)
+                      .join(' ') || undefined
+                  }
+                />
+                {metodoAntigo && !form.metodo && !errors.metodoPagamento && (
+                  <span className="hint" id="aviso-metodo">
+                    Esta despesa usava &ldquo;{metodoAntigo}&rdquo;, que não é mais aceito. Escolha uma das opções.
+                  </span>
+                )}
+                {mensagemErro('metodoPagamento')}
+              </div>
             )}
 
             <div className={mostrarParcelas ? 'row-2' : ''}>
@@ -503,7 +538,7 @@ export default function ExpenseModal({ despesa, categorias, despesas, mes, onClo
                       disabled={form.parcelas <= 1}
                       onClick={() => atualizar('parcelas', Math.max(1, form.parcelas - 1))}
                     >
-                      <Minus size={18} aria-hidden="true" />
+                      <Minus size={16} aria-hidden="true" />
                     </button>
                     <output className="money" aria-live="polite">{form.parcelas}x</output>
                     <button
@@ -512,7 +547,7 @@ export default function ExpenseModal({ despesa, categorias, despesas, mes, onClo
                       disabled={form.parcelas >= MAX_PARCELAS}
                       onClick={() => atualizar('parcelas', Math.min(MAX_PARCELAS, form.parcelas + 1))}
                     >
-                      <Plus size={18} aria-hidden="true" />
+                      <Plus size={16} aria-hidden="true" />
                     </button>
                   </div>
                   <span className="hint money">
@@ -520,7 +555,7 @@ export default function ExpenseModal({ despesa, categorias, despesas, mes, onClo
                       ? 'À vista'
                       : formatParcelas(form.parcelas, Number.isNaN(valorNumero) ? 0 : valorNumero)}
                   </span>
-                  {!isEdit && form.parcelas > 1 && (
+                  {form.parcelas > 1 && (
                     <span className="hint">Uma parcela por mês, a partir de {rotuloMes(mes).toLowerCase()}.</span>
                   )}
                   {mensagemErro('parcelas')}
@@ -548,17 +583,15 @@ export default function ExpenseModal({ despesa, categorias, despesas, mes, onClo
                 {mensagemErro('status')}
               </div>
             </div>
-            {/* Erro de parcelas vindo do servidor quando o campo está oculto (PIX/débito). */}
-            {!mostrarParcelas && mensagemErro('parcelas')}
           </div>
 
           <div className="modal-foot">
-            <button type="button" className="btn btn-ghost" onClick={onClose} disabled={submitting}>
+            <button type="button" className="btn btn-ghost" onClick={fecharSeguro} disabled={submitting}>
               Cancelar
             </button>
             {!isEdit && (
               <button type="button" className="btn btn-secondary" onClick={salvarEAdicionarOutra} disabled={submitting}>
-                Salvar e adicionar outra
+                Salvar e outra
               </button>
             )}
             <button type="submit" className="btn btn-primary btn-main" disabled={submitting}>

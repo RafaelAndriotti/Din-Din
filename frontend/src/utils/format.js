@@ -1,16 +1,28 @@
-// Formatação no padrão brasileiro e regras de exibição das despesas.
+// Formatação no padrão brasileiro e aritmética monetária exata em centavos inteiros.
 
 const moeda = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 const decimal = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const percentual = new Intl.NumberFormat('pt-BR', { style: 'percent', maximumFractionDigits: 0 });
 
+// Normaliza -0 para 0 evitando "-R$ 0,00" em somas e saldos zerados.
+export function paraCentavos(valor) {
+  return Math.round((Number(valor) || 0) * 100);
+}
+
+export function somarMoeda(lista, extrair = (item) => item?.valor) {
+  const totalCentavos = lista.reduce((acc, item) => acc + paraCentavos(extrair(item)), 0);
+  return totalCentavos === 0 ? 0 : totalCentavos / 100;
+}
+
 export function formatCurrency(valor) {
-  return moeda.format(Number(valor) || 0);
+  const centavos = paraCentavos(valor);
+  return moeda.format(centavos === 0 ? 0 : centavos / 100);
 }
 
 // "1.234,56" (sem o "R$"), usado para preencher o campo de valor na edição.
 export function formatDecimal(valor) {
-  return decimal.format(Number(valor) || 0);
+  const centavos = paraCentavos(valor);
+  return decimal.format(centavos === 0 ? 0 : centavos / 100);
 }
 
 export function formatPercent(fracao) {
@@ -29,10 +41,8 @@ export function parseValor(texto) {
   if (!limpo) return NaN;
 
   if (limpo.includes(',')) {
-    // Padrão brasileiro: ponto é milhar, vírgula é decimal.
     limpo = limpo.replace(/\./g, '').replace(',', '.');
   } else if (/^\d{1,3}(\.\d{3})+$/.test(limpo)) {
-    // "1.234" ou "1.234.567": só pontos de milhar.
     limpo = limpo.replace(/\./g, '');
   }
 
@@ -40,14 +50,12 @@ export function parseValor(texto) {
   return Number(limpo);
 }
 
-// Texto de parcelamento. "valor" é o total da compra (semântica atual da API).
-// O valor da parcela só aparece quando a divisão é exata em centavos,
-// para não exibir um número arredondado que a pessoa não vai pagar.
+// Texto de parcelamento para prévia de criação ("valor" = total da compra).
 export function formatParcelas(parcelas, valor) {
   const n = Number(parcelas) || 0;
   if (n <= 1) return 'À vista';
 
-  const centavos = Math.round((Number(valor) || 0) * 100);
+  const centavos = paraCentavos(valor);
   if (centavos > 0 && centavos % n === 0) {
     return `${n}x de ${formatCurrency(centavos / n / 100)}`;
   }

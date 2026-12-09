@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { CircleAlert } from 'lucide-react';
 import Header from './Header';
 import { criarConta, entrar } from '../services/api';
@@ -11,17 +11,19 @@ const MENSAGEM_POR_ERRO = {
   rate_limit: 'Muitas tentativas seguidas. Espere alguns minutos e tente de novo.'
 };
 
-// Entrar ou criar conta. Ao terminar, chama onEntrar(); o token já foi guardado pelo api.js.
-export default function Login({ aviso, onEntrar }) {
+export default function Login({ aviso, onEntrar, onEntrarDemo }) {
   const [modo, setModo] = useState('entrar');
   const [email, setEmail] = useState('');
   const [senha, setSenha] = useState('');
   const [erro, setErro] = useState(null);
   const [enviando, setEnviando] = useState(false);
+  const enviandoRef = useRef(false);
   const criando = modo === 'criar';
 
   async function handleSubmit(e) {
     e.preventDefault();
+    if (enviandoRef.current) return;
+    enviandoRef.current = true;
     setErro(null);
     setEnviando(true);
     try {
@@ -29,11 +31,13 @@ export default function Login({ aviso, onEntrar }) {
       onEntrar();
     } catch (err) {
       setErro(MENSAGEM_POR_ERRO[err.kind] ?? 'O servidor encontrou um erro. Tente de novo.');
+      enviandoRef.current = false;
       setEnviando(false);
     }
   }
 
   function alternarModo() {
+    if (enviandoRef.current) return;
     setModo(criando ? 'entrar' : 'criar');
     setErro(null);
   }
@@ -43,17 +47,17 @@ export default function Login({ aviso, onEntrar }) {
   return (
     <div className="app-layout">
       <Header />
-      <main className="page">
+      <main className="page-auth">
         <section className="auth" aria-labelledby="auth-titulo">
           <h1 id="auth-titulo" className="auth-titulo">{criando ? 'Criar conta' : 'Entrar'}</h1>
           <p className="auth-sub">
-            {criando ? 'Suas despesas ficam visíveis só para você.' : 'Entre para ver as suas despesas.'}
+            {criando ? 'Sua planilha fica isolada e visível apenas para você.' : 'Entre para acessar sua planilha financeira.'}
           </p>
 
           <form className="auth-form" onSubmit={handleSubmit}>
             {mensagem && (
               <div className="form-alert" role="alert">
-                <CircleAlert size={18} aria-hidden="true" />
+                <CircleAlert size={17} aria-hidden="true" />
                 <span>{mensagem}</span>
               </div>
             )}
@@ -100,10 +104,19 @@ export default function Login({ aviso, onEntrar }) {
 
           <p className="auth-troca">
             {criando ? 'Já tem conta?' : 'Ainda não tem conta?'}{' '}
-            <button type="button" className="link-btn" onClick={alternarModo}>
+            <button type="button" className="link-btn" onClick={alternarModo} disabled={enviando}>
               {criando ? 'Entrar' : 'Criar conta'}
             </button>
           </p>
+
+          {onEntrarDemo && (
+            <div className="auth-troca">
+              <span>API desligada?</span>
+              <button type="button" className="btn btn-secondary btn-xs" onClick={onEntrarDemo} disabled={enviando}>
+                Testar planilha com dados de exemplo
+              </button>
+            </div>
+          )}
         </section>
       </main>
     </div>
