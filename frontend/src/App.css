@@ -845,6 +845,11 @@
   color: var(--carbon);
 }
 
+.val.is-entrada,
+.item-val.is-entrada {
+  color: var(--pago);
+}
+
 /* Linha paga: tinta suave para leitura histórica limpa (sem riscar o texto). */
 .is-paid .desc-btn,
 .is-paid .item-title {
@@ -1272,6 +1277,192 @@
   max-width: 440px;
 }
 
+.modal-lg {
+  max-width: 780px;
+}
+
+/* ---------- Modal de Importação de Excel (.xlsx / CSV / Ctrl+V) ---------- */
+.import-tabs {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+.dropzone {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--sp-3);
+  padding: var(--sp-4);
+  background: var(--paper-field);
+  border: 1.5px dashed var(--control);
+  border-radius: var(--radius-panel);
+  transition: border-color 0.15s, background-color 0.15s;
+}
+
+.dropzone.is-dragging {
+  border-color: var(--focus);
+  background: color-mix(in srgb, var(--focus) 8%, var(--paper-field));
+}
+
+.dropzone-icon {
+  color: var(--pago);
+  flex-shrink: 0;
+}
+
+.dropzone-copy {
+  flex: 1 1 240px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.dropzone-copy strong {
+  font-size: var(--fs-md);
+}
+
+.dropzone-copy span {
+  font-size: var(--fs-xs);
+  color: var(--ink-2);
+}
+
+.import-textarea {
+  height: auto;
+  min-height: 112px;
+  padding: 10px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: var(--fs-xs);
+  line-height: 1.45;
+  resize: vertical;
+}
+
+.import-sheet-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  flex-wrap: wrap;
+}
+
+.import-sheet-bar label {
+  font-size: var(--fs-xs);
+  font-weight: 760;
+  color: var(--ink-2);
+}
+
+.import-sheet-bar .select {
+  width: auto;
+  min-width: 240px;
+}
+
+.import-map-box {
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius);
+  background: var(--paper-field);
+}
+
+.import-map-box > summary {
+  cursor: pointer;
+  padding: 9px 12px;
+  font-size: var(--fs-xs);
+  font-weight: 760;
+  color: var(--ink);
+}
+
+.import-map-body {
+  padding: 10px 12px 12px;
+  border-top: 1px solid var(--rule);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.import-options-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-3);
+  align-items: center;
+}
+
+.checkbox-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-xs);
+  font-weight: 680;
+  cursor: pointer;
+}
+
+.import-inline-field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-xs);
+  color: var(--ink-2);
+}
+
+.import-inline-field .select,
+.import-inline-field .input {
+  width: auto;
+  height: 30px;
+  min-height: 30px;
+  font-size: var(--fs-xs);
+}
+
+.import-inline-field .select {
+  padding-block: 5px;
+}
+
+.import-map-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+  gap: var(--sp-2);
+}
+
+.import-preview {
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.import-preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  padding: 8px 12px;
+  background: var(--paper-field);
+  border-bottom: 1px solid var(--rule-strong);
+  font-size: var(--fs-xs);
+}
+
+.import-preview-totals {
+  display: flex;
+  gap: var(--sp-3);
+  font-weight: 750;
+}
+
+.import-preview-scroll {
+  max-height: 220px;
+  overflow: auto;
+}
+
+.compact-preview th,
+.compact-preview td {
+  padding: 5px 8px;
+  height: 30px;
+  font-size: var(--fs-xs);
+}
+
+.import-more-note {
+  padding: 6px 12px;
+  background: var(--paper-field);
+  border-top: 1px solid var(--rule);
+}
+
 .sheet-grip {
   display: none;
 }
@@ -1672,7 +1863,8 @@
   }
 
   .modal,
-  .modal-sm {
+  .modal-sm,
+  .modal-lg {
     max-width: none;
     max-height: 92dvh;
     border-width: 1px 0 0;

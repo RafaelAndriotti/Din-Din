@@ -1,5 +1,5 @@
 import React from 'react';
-import { ChevronLeft, ChevronRight, LogOut, Moon, Plus, RefreshCw, Sun, Table2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, FileSpreadsheet, LogOut, Moon, Plus, RefreshCw, Sun, Table2 } from 'lucide-react';
 import useTema from '../hooks/useTema';
 import { mesAtual, rotuloMes, somarMeses } from '../utils/meses';
 
@@ -8,7 +8,7 @@ const CONEXAO = {
 };
 
 // Barra superior compacta da planilha. Sem sessão (login), exibe apenas marca e seletor de tema.
-export default function Header({ status, mes, onChangeMes, onOpenModal, onRefresh, refreshing, onSair }) {
+export default function Header({ status, mes, onChangeMes, onOpenModal, onOpenImport, onRefresh, refreshing, onSair }) {
   const conexao = CONEXAO[status];
   const { tema, alternar } = useTema();
   const noturno = tema === 'dark';
@@ -94,6 +94,16 @@ export default function Header({ status, mes, onChangeMes, onOpenModal, onRefres
 
           {logado && (
             <>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={onOpenImport}
+                title="Importar planilha do Excel (.xlsx, .csv ou Ctrl+V)"
+              >
+                <FileSpreadsheet size={16} aria-hidden="true" />
+                <span className="hide-sm">Importar Excel</span>
+              </button>
+
               <button
                 type="button"
                 className="btn btn-primary btn-sm hide-sm"

@@ -192,6 +192,22 @@ export async function createDespesa(despesa) {
   return normalizarDespesa(criada);
 }
 
+// Importa até 500 lançamentos por requisição atômica em POST /despesas/importar.
+export async function importarDespesasEmLote(lancamentos) {
+  const TAMANHO_LOTE = 500;
+  const acumulados = [];
+  for (let i = 0; i < lancamentos.length; i += TAMANHO_LOTE) {
+    const fatia = lancamentos.slice(i, i + TAMANHO_LOTE).map(toPayload);
+    const resposta = await request(`${DESPESAS_URL}/importar`, {
+      method: 'POST',
+      body: JSON.stringify({ lancamentos: fatia })
+    });
+    const itens = Array.isArray(resposta?.lancamentos) ? resposta.lancamentos : [];
+    acumulados.push(...itens.map(normalizarDespesa));
+  }
+  return acumulados;
+}
+
 // O validator exige o corpo completo, por isso sempre enviamos todos os campos.
 export async function updateDespesa(id, despesa) {
   const atualizada = await request(`${DESPESAS_URL}/${id}`, { method: 'PUT', body: JSON.stringify(toPayload(despesa)) });
