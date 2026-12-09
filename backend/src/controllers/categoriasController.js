@@ -1,75 +1,51 @@
-import pool from "../db/db.js";
+import CategoriaModel from '../models/categoriaModel.js';
 
-// Colunas devolvidas pela API. O alias com aspas preserva o camelCase na chave do JSON
-const COLUNAS = `id, nome, descricao, cor, icone, limite_mensal AS "limiteMensal", tipo_custo AS "tipoCusto", ativo`
-
-// Toda query filtra por usuario_id = req.usuarioId, o dono vindo do token (F03, F06, F10-F12).
-// Registro de outro usuário cai no mesmo 404 de registro inexistente.
-// Erros de banco sobem para o handler central (middleware/erros.js).
+// Camada Controller de categorias (C do MVC): lê entradas validadas, aciona CategoriaModel
+// e devolve status HTTP semânticos. Erros inesperados sobem ao middleware/erros.js (Express 5).
 class CategoriasController {
+    static async listarCategorias(req, res) {
+        const categorias = await CategoriaModel.listarPorUsuario(req.usuarioId, req.validacao.query);
+        return res.status(200).json(categorias);
+    }
 
-    static async listarCategorias (req, res, next){
-        const { pagina, limite } = req.validacao.query;
-        const { rows } = await pool.query(
-            `SELECT ${COLUNAS} FROM categorias
-            WHERE usuario_id = $1
-            ORDER BY id
-            LIMIT $2 OFFSET $3`,
-            [req.usuarioId, limite, (pagina - 1) * limite]
+    static async buscarCategoriaPorId(req, res) {
+        const categoria = await CategoriaModel.buscarPorId(req.validacao.params.id, req.usuarioId);
+
+        if (!categoria) {
+            return res.status(404).json({ message: 'Registro nao encontrado' });
+        }
+
+        return res.status(200).json(categoria);
+    }
+
+    static async criarCategoria(req, res) {
+        const criada = await CategoriaModel.criar(req.usuarioId, req.validacao.body);
+        return res.status(201).json(criada);
+    }
+
+    static async atualizarCategoria(req, res) {
+        const atualizada = await CategoriaModel.atualizar(
+            req.validacao.params.id,
+            req.usuarioId,
+            req.validacao.body
         );
 
-        return res.status(200).json(rows);
-    }
-
-    static async buscarCategoriaPorId(req, res, next) {
-        const { rows } = await pool.query(
-            `SELECT ${COLUNAS} FROM categorias WHERE id = $1 AND usuario_id = $2`,
-            [req.validacao.params.id, req.usuarioId]
-        );
-
-        if(!rows[0]){
-            return res.status(404).json({ message: "Registro nao encontrado" })
+        if (!atualizada) {
+            return res.status(404).json({ message: 'Registro nao encontrado' });
         }
 
-        return res.status(200).json(rows[0])
+        return res.status(200).json(atualizada);
     }
 
-    static async criarCategoria(req, res, next){
-        const { nome, ativo, descricao, cor, limiteMensal, tipoCusto, icone } = req.validacao.body
-        // O dono vem do token, nunca do body.
-        const { rows } = await pool.query(`INSERT INTO  categorias (nome, ativo, descricao, cor, limite_mensal, tipo_custo, icone, usuario_id)
-                                           VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING ${COLUNAS}`, [nome, ativo, descricao, cor, limiteMensal, tipoCusto, icone, req.usuarioId]);
+    static async deletarCategoria(req, res) {
+        const deletou = await CategoriaModel.deletar(req.validacao.params.id, req.usuarioId);
 
-        return res.status(201).json(rows[0]);
-    }
-
-    static async atualizarCategoria(req, res, next){
-        const { id } = req.validacao.params;
-        const { nome, ativo, descricao, cor, limiteMensal, tipoCusto, icone } = req.validacao.body;
-
-        const { rows } = await pool.query(
-            `UPDATE categorias
-            SET nome = $1, ativo = $2, descricao = $3, cor = $4, limite_mensal = $5, tipo_custo = $6, icone = $7
-            WHERE id = $8 AND usuario_id = $9
-            RETURNING ${COLUNAS}`,[nome, ativo, descricao, cor, limiteMensal, tipoCusto, icone, id, req.usuarioId]);
-
-        if(!rows[0]){
-            return res.status(404).json({ message: "Registro nao encontrado" })
+        if (!deletou) {
+            return res.status(404).json({ message: 'Registro nao encontrado.' });
         }
 
-        return res.status(200).json(rows[0]);
-    }
-
-    static async deletarCategoria(req, res, next){
-        const { id } = req.validacao.params;
-        const { rowCount } = await pool.query(`DELETE FROM categorias WHERE id = $1 AND usuario_id = $2`, [id, req.usuarioId])
-
-        if(rowCount === 0){
-            return res.status(404).json({ message: 'Registro nao encontrado.' })
-        }
-
-        return res.status(204).end()
+        return res.status(204).end();
     }
 }
 
-export default CategoriasController
+export default CategoriasController;

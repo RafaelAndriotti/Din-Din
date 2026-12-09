@@ -37,27 +37,28 @@ CREATE TABLE IF NOT EXISTS despesas (
   usuario_id        INTEGER NOT NULL REFERENCES usuarios (id),
   descricao         TEXT NOT NULL,
   valor             NUMERIC(10, 2) NOT NULL,
-  categoria         TEXT,
+  categoria         VARCHAR(50),
   metodo_pagamento  TEXT,
-  parcelas          INTEGER, -- 0 = a vista
-  status            TEXT,    -- 'pago' ou 'pendente'
+  parcelas          INTEGER NOT NULL DEFAULT 1, -- 1 = à vista; 2..48 = parcelado
+  status            TEXT NOT NULL DEFAULT 'PENDENTE', -- 'PAGO' ou 'PENDENTE'
   tipo              TEXT NOT NULL DEFAULT 'SAIDA', -- 'ENTRADA' ou 'SAIDA'
   mes               DATE NOT NULL DEFAULT date_trunc('month', current_date)::date, -- sempre o dia 1
+  data_registro     DATE NOT NULL DEFAULT current_date, -- dia em que o lançamento ocorreu/foi registrado
   parcela_atual     INTEGER, -- 1..parcelas numa compra parcelada; NULL fora dela
   compra_id         UUID     -- liga as parcelas da mesma compra (uma linha por mês)
 );
 
- CREATE TABLE IF NOT EXISTS categorias (
-      id             SERIAL PRIMARY KEY,
-      usuario_id     INTEGER NOT NULL REFERENCES usuarios (id),
-      nome           VARCHAR(50) NOT NULL,
-      descricao      TEXT NOT NULL,
-      cor            VARCHAR(7) DEFAULT '#64748B',
-      icone          VARCHAR(30) DEFAULT 'tag',
-      limite_mensal  NUMERIC(10, 2) NOT NULL,
-      tipo_custo     VARCHAR(10) DEFAULT 'variavel', -- 'fixo' ou 'variavel'
-      ativo          BOOLEAN DEFAULT TRUE
-    );
+CREATE TABLE IF NOT EXISTS categorias (
+  id             SERIAL PRIMARY KEY,
+  usuario_id     INTEGER NOT NULL REFERENCES usuarios (id),
+  nome           VARCHAR(50) NOT NULL,
+  descricao      TEXT NOT NULL,
+  cor            VARCHAR(7) DEFAULT '#64748B',
+  icone          VARCHAR(30) DEFAULT 'tag',
+  limite_mensal  NUMERIC(10, 2) NOT NULL,
+  tipo_custo     VARCHAR(10) NOT NULL DEFAULT 'FIXO', -- 'FIXO' ou 'VARIAVEL'
+  ativo          BOOLEAN DEFAULT TRUE
+);
 
 -- Banco da versão antiga: a coluna entra vazia (NULL) para não perder nenhuma linha.
 -- Linhas sem dono não aparecem para ninguém até a migracao-001 passá-las para a sua conta.
@@ -65,17 +66,44 @@ ALTER TABLE despesas ADD COLUMN IF NOT EXISTS usuario_id INTEGER REFERENCES usua
 ALTER TABLE categorias ADD COLUMN IF NOT EXISTS usuario_id INTEGER REFERENCES usuarios (id);
 ALTER TABLE categorias DROP CONSTRAINT IF EXISTS categorias_nome_key;
 
--- Meses, entradas e parcelas (2026-11-24). Linhas que já existiam ficam como SAIDA no mês em
--- que este arquivo rodar: o Postgres calcula o DEFAULT uma vez e preenche todas.
+-- Meses, entradas e parcelas (2026-11-24).
 ALTER TABLE despesas ADD COLUMN IF NOT EXISTS tipo TEXT NOT NULL DEFAULT 'SAIDA';
 ALTER TABLE despesas ADD COLUMN IF NOT EXISTS mes DATE NOT NULL DEFAULT date_trunc('month', current_date)::date;
+ALTER TABLE despesas ADD COLUMN IF NOT EXISTS data_registro DATE NOT NULL DEFAULT current_date;
 ALTER TABLE despesas ADD COLUMN IF NOT EXISTS parcela_atual INTEGER;
 ALTER TABLE despesas ADD COLUMN IF NOT EXISTS compra_id UUID;
+
+-- Normaliza registros legados antes de aplicar as constraints alinhadas aos schemas Zod.
+UPDATE despesas
+   SET status = CASE WHEN UPPER(COALESCE(status, '')) = 'PAGO' THEN 'PAGO' ELSE 'PENDENTE' END
+ WHERE status IS NULL OR status NOT IN ('PAGO', 'PENDENTE');
+
+UPDATE despesas
+   SET parcelas = 1
+ WHERE parcelas IS NULL OR parcelas < 1;
+
+UPDATE categorias
+   SET tipo_custo = CASE WHEN UPPER(COALESCE(tipo_custo, '')) = 'VARIAVEL' THEN 'VARIAVEL' ELSE 'FIXO' END
+ WHERE tipo_custo IS NULL OR tipo_custo NOT IN ('FIXO', 'VARIAVEL');
+
+ALTER TABLE categorias ALTER COLUMN tipo_custo SET DEFAULT 'FIXO';
+
 -- DROP + ADD deixa o arquivo rodar de novo sem erro de "constraint já existe".
 ALTER TABLE despesas DROP CONSTRAINT IF EXISTS despesas_tipo_check;
 ALTER TABLE despesas ADD CONSTRAINT despesas_tipo_check CHECK (tipo IN ('ENTRADA', 'SAIDA'));
 ALTER TABLE despesas DROP CONSTRAINT IF EXISTS despesas_mes_dia_1_check;
 ALTER TABLE despesas ADD CONSTRAINT despesas_mes_dia_1_check CHECK (EXTRACT(DAY FROM mes) = 1);
+ALTER TABLE despesas DROP CONSTRAINT IF EXISTS despesas_status_check;
+ALTER TABLE despesas ADD CONSTRAINT despesas_status_check CHECK (status IN ('PAGO', 'PENDENTE'));
+ALTER TABLE despesas DROP CONSTRAINT IF EXISTS despesas_valor_positivo_check;
+ALTER TABLE despesas ADD CONSTRAINT despesas_valor_positivo_check CHECK (valor > 0);
+ALTER TABLE despesas DROP CONSTRAINT IF EXISTS despesas_parcelas_check;
+ALTER TABLE despesas ADD CONSTRAINT despesas_parcelas_check CHECK (parcelas BETWEEN 1 AND 48);
+
+ALTER TABLE categorias DROP CONSTRAINT IF EXISTS categorias_tipo_custo_check;
+ALTER TABLE categorias ADD CONSTRAINT categorias_tipo_custo_check CHECK (tipo_custo IN ('FIXO', 'VARIAVEL'));
+ALTER TABLE categorias DROP CONSTRAINT IF EXISTS categorias_limite_mensal_check;
+ALTER TABLE categorias ADD CONSTRAINT categorias_limite_mensal_check CHECK (limite_mensal >= 0);
 
 CREATE INDEX IF NOT EXISTS despesas_usuario_id_idx ON despesas (usuario_id);
 -- A tela lista um mês por vez: WHERE usuario_id = $1 AND mes = $2.
