@@ -111,8 +111,9 @@ export default function ExpenseFilters({
               onMobileSortChange(k, d);
             }}
           >
-            <option value="id:desc">Mais recentes</option>
-            <option value="id:asc">Mais antigos</option>
+            <option value="dataRegistro:desc">Data (mais recentes)</option>
+            <option value="dataRegistro:asc">Data (mais antigas)</option>
+            <option value="id:desc">Ordem de cadastro</option>
             <option value="valor:desc">Maior valor</option>
             <option value="valor:asc">Menor valor</option>
             <option value="descricao:asc">Descrição (A–Z)</option>

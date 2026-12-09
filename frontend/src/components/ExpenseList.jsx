@@ -12,8 +12,10 @@ import {
   rotuloParcelaCurto,
   rotuloStatus
 } from '../utils/despesas';
+import { formatarDataBR } from '../utils/meses';
 
 const COLUNAS_ORDENAVEIS = [
+  { key: 'dataRegistro', label: 'Data', className: 'col-data' },
   { key: 'descricao', label: 'Descrição', className: 'col-desc' },
   { key: 'tipo', label: 'Tipo', className: 'col-tipo' },
   { key: 'categoria', label: 'Categoria', className: 'col-cat' },
@@ -23,7 +25,6 @@ const COLUNAS_ORDENAVEIS = [
   { key: 'valor', label: 'Valor', className: 'col-valor num' }
 ];
 
-// Selo de status: quando recebe onToggle, funciona como botão clicável nos dois sentidos.
 export function StatusBadge({ despesa, fresh = false, onToggle, disabled = false }) {
   const pago = isPago(despesa);
   const texto = rotuloStatus(despesa);
@@ -115,7 +116,7 @@ export default function ExpenseList({
   totalCount,
   categorias,
   mes,
-  sortKey = 'id',
+  sortKey = 'dataRegistro',
   sortDir = 'desc',
   onSortColumn,
   onQuickSave,
@@ -191,7 +192,7 @@ export default function ExpenseList({
 
             {despesas.length === 0 ? (
               <tr className="sheet-empty-row">
-                <td colSpan={9}>
+                <td colSpan={10}>
                   {totalCount === 0 ? (
                     <div className="sheet-empty-inline">
                       <span>Nenhum lançamento registrado neste mês. Use a primeira linha acima e pressione <b>Enter</b>, ou abra o formulário completo.</span>
@@ -218,6 +219,9 @@ export default function ExpenseList({
                 return (
                   <tr key={item.id} className={pago && !entrada ? 'is-paid' : undefined}>
                     <td className="col-idx money">{idx + 1}</td>
+                    <td className="col-data money">
+                      <span className="data-cell">{formatarDataBR(item.dataRegistro)}</span>
+                    </td>
                     <td className="col-desc">
                       <button
                         type="button"
@@ -290,7 +294,7 @@ export default function ExpenseList({
           {despesas.length > 0 && (
             <tfoot>
               <tr>
-                <td colSpan={4} className="tfoot-count money">
+                <td colSpan={5} className="tfoot-count money">
                   {despesas.length === totalCount
                     ? pluralize(totalCount, 'linha registrada', 'linhas registradas')
                     : `Exibindo ${despesas.length} de ${totalCount} linhas`}
@@ -326,7 +330,7 @@ export default function ExpenseList({
         </table>
       </div>
 
-      {/* Visão mobile compacta (< 760px): linhas de livro-caixa com status clicável direto */}
+      {/* Visão mobile compacta (< 760px) */}
       <div className="mobile-ledger">
         {despesas.length === 0 ? (
           <div className="empty">
@@ -355,6 +359,7 @@ export default function ExpenseList({
               {despesas.map((item) => {
                 const pago = isPago(item);
                 const entrada = isEntrada(item);
+                const dataCurta = item.dataRegistro ? `${formatarDataBR(item.dataRegistro)} · ` : '';
                 return (
                   <li key={item.id} className={pago && !entrada ? 'is-paid' : undefined}>
                     <div className="item-row">
@@ -362,8 +367,8 @@ export default function ExpenseList({
                         <span className="item-title">{item.descricao}</span>
                         <span className="item-meta">
                           <CategoryDot nome={item.categoria} categorias={categorias} small />
-                          <span className="item-meta-text">
-                            {item.categoria || 'Sem categoria'} · {rotuloPagamento(item) ?? rotuloMetodo(item.metodoPagamento)}
+                          <span className="item-meta-text money">
+                            {dataCurta}{item.categoria || 'Sem categoria'} · {rotuloPagamento(item) ?? rotuloMetodo(item.metodoPagamento)}
                           </span>
                         </span>
                       </button>

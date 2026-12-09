@@ -18,7 +18,7 @@ import {
   normalizarStatus,
   statusPadrao
 } from '../utils/despesas';
-import { rotuloMes } from '../utils/meses';
+import { dataPadraoDoMes, ehDataISOValida, rotuloMes } from '../utils/meses';
 
 const OUTRA = '__outra__';
 const ULTIMO_METODO_KEY = 'dindin:ultimoMetodo';
@@ -33,7 +33,8 @@ const ERRO_SERVIDOR_POR_CAMPO = {
   parcelas: 'O servidor recusou o número de parcelas.',
   status: 'O servidor recusou o status.',
   tipo: 'O servidor recusou o tipo. Escolha entrada ou saída.',
-  mes: 'O servidor recusou o mês do lançamento.'
+  mes: 'O servidor recusou o mês do lançamento.',
+  dataRegistro: 'O servidor recusou a data do registro.'
 };
 
 const TIPOS = [
@@ -97,11 +98,12 @@ function statusInicial(tipo, metodo) {
   return tipo === 'ENTRADA' ? 'PAGO' : statusPadrao(metodo);
 }
 
-function estadoInicial(despesa, rankings, tipoNovo = 'SAIDA') {
+function estadoInicial(despesa, rankings, mes, tipoNovo = 'SAIDA') {
   if (despesa) {
     const categoriasChips = rankings[isEntrada(despesa) ? 'ENTRADA' : 'SAIDA'];
     return {
       tipo: isEntrada(despesa) ? 'ENTRADA' : 'SAIDA',
+      dataRegistro: despesa.dataRegistro || dataPadraoDoMes(despesa.mes || mes),
       valor: formatDecimal(despesa.valor),
       descricao: despesa.descricao || '',
       categoria: despesa.categoria || categoriasChips[0] || OUTRA,
@@ -115,6 +117,7 @@ function estadoInicial(despesa, rankings, tipoNovo = 'SAIDA') {
   const metodo = lerUltimoMetodo();
   return {
     tipo: tipoNovo,
+    dataRegistro: dataPadraoDoMes(mes),
     valor: '',
     descricao: '',
     categoria: rankings[tipoNovo][0] || OUTRA,
@@ -153,10 +156,12 @@ export default function ExpenseModal({ despesa, categorias, despesas, mes, onClo
     setRankings(montarRankings(categorias, despesas, despesa));
   }
 
-  const [form, setForm] = useState(() => estadoInicial(despesa, rankings));
+  const [form, setForm] = useState(() => estadoInicial(despesa, rankings, mes));
   const entrada = form.tipo === 'ENTRADA';
   const ranking = rankings[form.tipo];
-  const mesDoLancamento = isEdit ? despesa.mes : mes;
+  const mesDoLancamento = ehDataISOValida(form.dataRegistro)
+    ? form.dataRegistro.slice(0, 7)
+    : (isEdit ? despesa.mes : mes);
   const [errors, setErrors] = useState({});
   const [generalError, setGeneralError] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -211,6 +216,7 @@ export default function ExpenseModal({ despesa, categorias, despesas, mes, onClo
 
   function validar() {
     const e = {};
+    if (!ehDataISOValida(form.dataRegistro)) e.dataRegistro = 'Informe uma data válida.';
     if (Number.isNaN(valorNumero)) e.valor = 'Informe um valor válido, como 1.234,56.';
     else if (valorNumero <= 0) e.valor = 'Informe um valor maior que zero.';
     else if (valorNumero > LIMITES.valorMaximo) e.valor = 'O valor máximo é R$ 10.000,00.';
@@ -242,7 +248,8 @@ export default function ExpenseModal({ despesa, categorias, despesas, mes, onClo
 
   function limparParaNova() {
     setForm((f) => ({
-      ...estadoInicial(null, rankings, f.tipo),
+      ...estadoInicial(null, rankings, mes, f.tipo),
+      dataRegistro: f.dataRegistro,
       categoria: f.categoria,
       outraCategoria: f.outraCategoria,
       metodo: f.metodo,
@@ -272,6 +279,7 @@ export default function ExpenseModal({ despesa, categorias, despesas, mes, onClo
 
     const payload = {
       tipo: form.tipo,
+      dataRegistro: form.dataRegistro,
       mes: mesDoLancamento,
       descricao: form.descricao.trim(),
       valor: valorNumero,
@@ -299,7 +307,7 @@ export default function ExpenseModal({ despesa, categorias, despesas, mes, onClo
       setSubmitting(false);
 
       if (err.kind === 'validation') {
-        const camposVisiveis = new Set(['valor', 'descricao', 'categoria', 'status']);
+        const camposVisiveis = new Set(['valor', 'descricao', 'categoria', 'status', 'dataRegistro']);
         if (!isParcela) camposVisiveis.add('tipo');
         if (mostrarPagamento) camposVisiveis.add('metodoPagamento');
         if (mostrarParcelas) camposVisiveis.add('parcelas');
@@ -434,19 +442,34 @@ export default function ExpenseModal({ despesa, categorias, despesas, mes, onClo
               {mensagemErro('valor')}
             </div>
 
-            <div className="field">
-              <label htmlFor="campo-descricao">Descrição</label>
-              <input
-                id="campo-descricao"
-                className={`input ${errors.descricao ? 'invalid' : ''}`}
-                placeholder={entrada ? 'Ex.: salário, freela, venda' : 'Ex.: aluguel, mercado, farmácia'}
-                autoComplete="off"
-                maxLength={LIMITES.descricao}
-                value={form.descricao}
-                onChange={(e) => atualizar('descricao', e.target.value)}
-                {...erroProps('descricao')}
-              />
-              {mensagemErro('descricao')}
+            <div className="row-2">
+              <div className="field">
+                <label htmlFor="campo-descricao">Descrição</label>
+                <input
+                  id="campo-descricao"
+                  className={`input ${errors.descricao ? 'invalid' : ''}`}
+                  placeholder={entrada ? 'Ex.: salário, freela, venda' : 'Ex.: aluguel, mercado, farmácia'}
+                  autoComplete="off"
+                  maxLength={LIMITES.descricao}
+                  value={form.descricao}
+                  onChange={(e) => atualizar('descricao', e.target.value)}
+                  {...erroProps('descricao')}
+                />
+                {mensagemErro('descricao')}
+              </div>
+
+              <div className="field">
+                <label htmlFor="campo-data">Data do registro</label>
+                <input
+                  id="campo-data"
+                  type="date"
+                  className={`input money ${errors.dataRegistro ? 'invalid' : ''}`}
+                  value={form.dataRegistro}
+                  onChange={(e) => atualizar('dataRegistro', e.target.value)}
+                  {...erroProps('dataRegistro')}
+                />
+                {mensagemErro('dataRegistro')}
+              </div>
             </div>
 
             <div className="field">

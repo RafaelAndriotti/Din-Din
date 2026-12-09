@@ -14,6 +14,7 @@ import {
   normalizarMetodo,
   statusPadrao
 } from '../utils/despesas';
+import { dataPadraoDoMes, ehDataISOValida } from '../utils/meses';
 
 const OUTRA = '__outra__';
 const ULTIMO_METODO_KEY = 'dindin:ultimoMetodo';
@@ -70,6 +71,8 @@ export default function QuickAddRow({ categorias, despesas, mes, onSave }) {
     [categorias, despesas]
   );
 
+  const [mesBase, setMesBase] = useState(mes);
+  const [dataRegistro, setDataRegistro] = useState(() => dataPadraoDoMes(mes));
   const [tipo, setTipo] = useState('SAIDA');
   const [descricao, setDescricao] = useState('');
   const [categoria, setCategoria] = useState(() => sugestoesSaida[0] || 'Alimentação');
@@ -82,6 +85,12 @@ export default function QuickAddRow({ categorias, despesas, mes, onSave }) {
   const [erro, setErro] = useState('');
   const [campoErro, setCampoErro] = useState('');
   const [salvando, setSalvando] = useState(false);
+
+  // Sincroniza a data sugerida ao trocar o mês aberto na barra superior.
+  if (mes !== mesBase) {
+    setMesBase(mes);
+    setDataRegistro(dataPadraoDoMes(mes));
+  }
 
   const entrada = tipo === 'ENTRADA';
   const opcoesCategoria = entrada ? sugestoesEntrada : sugestoesSaida;
@@ -127,6 +136,12 @@ export default function QuickAddRow({ categorias, despesas, mes, onSave }) {
 
   async function submeter() {
     if (submittingRef.current) return;
+
+    if (!ehDataISOValida(dataRegistro)) {
+      setCampoErro('dataRegistro');
+      setErro('Informe uma data válida para o registro.');
+      return;
+    }
 
     const descTrim = descricao.trim();
     if (!descTrim) {
@@ -175,7 +190,8 @@ export default function QuickAddRow({ categorias, despesas, mes, onSave }) {
     try {
       await onSave({
         tipo,
-        mes,
+        dataRegistro,
+        mes: dataRegistro.slice(0, 7),
         descricao: descTrim,
         valor: valorNum,
         categoria: catFinal,
@@ -189,7 +205,7 @@ export default function QuickAddRow({ categorias, despesas, mes, onSave }) {
       setValor('');
       setParcelas(1);
       if (categoriaValida === OUTRA) {
-        setCategoria( catFinal );
+        setCategoria(catFinal);
         setOutraCategoria('');
       }
       requestAnimationFrame(() => descricaoRef.current?.focus());
@@ -223,7 +239,23 @@ export default function QuickAddRow({ categorias, despesas, mes, onSave }) {
       <tr className="quick-add-row">
         <td className="col-idx money" aria-hidden="true">+</td>
 
-        <td>
+        <td className="col-data">
+          <label htmlFor="quick-data" className="sr-only">Data do registro</label>
+          <input
+            id="quick-data"
+            type="date"
+            className={`cell-input cell-date money ${campoErro === 'dataRegistro' ? 'invalid' : ''}`}
+            value={dataRegistro}
+            disabled={salvando}
+            onChange={(e) => {
+              setDataRegistro(e.target.value);
+              limparErro();
+            }}
+            onKeyDown={handleKeyDown}
+          />
+        </td>
+
+        <td className="col-desc">
           <label htmlFor="quick-descricao" className="sr-only">Descrição do novo lançamento</label>
           <input
             id="quick-descricao"
@@ -242,7 +274,7 @@ export default function QuickAddRow({ categorias, despesas, mes, onSave }) {
           />
         </td>
 
-        <td>
+        <td className="col-tipo">
           <label htmlFor="quick-tipo" className="sr-only">Tipo</label>
           <select
             id="quick-tipo"
@@ -256,7 +288,7 @@ export default function QuickAddRow({ categorias, despesas, mes, onSave }) {
           </select>
         </td>
 
-        <td>
+        <td className="col-cat">
           {categoriaValida === OUTRA ? (
             <input
               ref={outraRef}
@@ -301,7 +333,7 @@ export default function QuickAddRow({ categorias, despesas, mes, onSave }) {
           )}
         </td>
 
-        <td>
+        <td className="col-metodo">
           {entrada ? (
             <span className="cell-dash" aria-label="Sem forma de pagamento">—</span>
           ) : (
@@ -346,7 +378,7 @@ export default function QuickAddRow({ categorias, despesas, mes, onSave }) {
           )}
         </td>
 
-        <td>
+        <td className="col-status">
           <button
             type="button"
             className={`stamp stamp-btn ${status === 'PAGO' ? 'stamp-pago' : 'stamp-pend'}`}
@@ -358,7 +390,7 @@ export default function QuickAddRow({ categorias, despesas, mes, onSave }) {
           </button>
         </td>
 
-        <td className="num">
+        <td className="col-valor num">
           <label htmlFor="quick-valor" className="sr-only">Valor em reais</label>
           <input
             id="quick-valor"
@@ -397,7 +429,7 @@ export default function QuickAddRow({ categorias, despesas, mes, onSave }) {
 
       {erro && (
         <tr className="quick-error-row">
-          <td colSpan={9}>
+          <td colSpan={10}>
             <div className="quick-error" role="alert">
               <CircleAlert size={14} aria-hidden="true" />
               <span>{erro}</span>

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { formatCurrency, formatDecimal, paraCentavos, parseValor, somarMoeda } from '../format.js';
 import { normalizarMetodo, normalizarStatus, rotuloParcelaCurto, statusPadrao, toPayload } from '../despesas.js';
-import { somarMeses } from '../meses.js';
+import { dataPadraoDoMes, ehDataISOValida, formatarDataBR, somarMeses } from '../meses.js';
 
 describe('Utilitários financeiros da planilha (aritmética exata em centavos)', () => {
   it('elimina erro IEEE-754 e nunca produz "-R$ 0,00" quando o saldo zera', () => {
@@ -73,5 +73,14 @@ describe('Normalização e rótulos de células da planilha', () => {
   it('somarMeses lida corretamente com viradas de ano para frente e para trás', () => {
     expect(somarMeses('2026-12', 1)).toBe('2027-01');
     expect(somarMeses('2027-01', -1)).toBe('2026-12');
+  });
+
+  it('formata e valida datas de registro AAAA-MM-DD sem deslocamento UTC', () => {
+    expect(formatarDataBR('2026-12-09')).toBe('09/12/2026');
+    expect(formatarDataBR(null)).toBe('—');
+    expect(ehDataISOValida('2026-12-09')).toBe(true);
+    expect(ehDataISOValida('2026-02-29')).toBe(false);
+    expect(dataPadraoDoMes('2026-11', new Date(2026, 11, 9))).toBe('2026-11-01');
+    expect(dataPadraoDoMes('2026-12', new Date(2026, 11, 9))).toBe('2026-12-09');
   });
 });

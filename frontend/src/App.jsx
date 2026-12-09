@@ -69,6 +69,9 @@ function compararLinhas(a, b, sortKey, sortDir) {
   let cmp = 0;
 
   switch (sortKey) {
+    case 'dataRegistro':
+      cmp = (a.dataRegistro || '').localeCompare(b.dataRegistro || '');
+      break;
     case 'descricao':
       cmp = (a.descricao || '').localeCompare(b.descricao || '', 'pt-BR');
       break;
@@ -437,7 +440,7 @@ function Painel({ onSair }) {
       setSortDir((atual) => (atual === 'asc' ? 'desc' : 'asc'));
     } else {
       setSortKey(key);
-      setSortDir(key === 'valor' || key === 'id' ? 'desc' : 'asc');
+      setSortDir(key === 'valor' || key === 'id' || key === 'dataRegistro' ? 'desc' : 'asc');
     }
   }
 

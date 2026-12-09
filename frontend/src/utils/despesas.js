@@ -117,6 +117,11 @@ export function statusPadrao(metodo) {
 
 export function toPayload(despesa) {
   const entrada = isEntrada(despesa);
+  const dataRegistro = typeof despesa.dataRegistro === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(despesa.dataRegistro)
+    ? despesa.dataRegistro
+    : undefined;
+  const mesDerivado = despesa.mes || (dataRegistro ? dataRegistro.slice(0, 7) : undefined);
+
   return {
     descricao: String(despesa.descricao ?? '').trim(),
     valor: Math.round(Number(despesa.valor) * 100) / 100,
@@ -127,6 +132,7 @@ export function toPayload(despesa) {
     parcelas: Math.max(1, Math.trunc(Number(despesa.parcelas)) || 1),
     status: normalizarStatus(despesa.status),
     tipo: entrada ? 'ENTRADA' : 'SAIDA',
-    ...(despesa.mes ? { mes: despesa.mes } : {})
+    ...(mesDerivado ? { mes: mesDerivado } : {}),
+    ...(dataRegistro ? { dataRegistro } : {})
   };
 }

@@ -4,7 +4,7 @@ import useDialog from '../hooks/useDialog';
 import { StatusBadge, CategoryDot, Valor } from './ExpenseList';
 import { isPago } from '../utils/format';
 import { isEntrada, rotuloDesmarcar, rotuloMarcar, rotuloMetodo } from '../utils/despesas';
-import { rotuloMes } from '../utils/meses';
+import { formatarDataBR, rotuloMes } from '../utils/meses';
 
 export default function ExpenseDetailsModal({
   expense,
@@ -56,6 +56,12 @@ export default function ExpenseDetailsModal({
             </dd>
             <dt>Tipo</dt>
             <dd>{entrada ? 'Entrada' : 'Saída'}</dd>
+            {expense.dataRegistro && (
+              <>
+                <dt>Data do registro</dt>
+                <dd className="money">{formatarDataBR(expense.dataRegistro)}</dd>
+              </>
+            )}
             {expense.mes && (
               <>
                 <dt>Mês</dt>
