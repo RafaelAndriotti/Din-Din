@@ -1,18 +1,19 @@
 import React from 'react';
 import { Search, X } from 'lucide-react';
 
-const STATUS_LABEL = { pending: 'Pendentes', paid: 'Pagos' };
-
 export default function ExpenseFilters({
   searchTerm,
   onSearchChange,
   statusFilter,
   onStatusFilterChange,
+  typeFilter,
+  onTypeFilterChange,
   categoryFilter,
   onCategoryFilterChange,
   categories,
-  sortBy,
-  onSortByChange,
+  sortKey,
+  sortDir,
+  onMobileSortChange,
   counts,
   onClearAll
 }) {
@@ -22,28 +23,36 @@ export default function ExpenseFilters({
     { value: 'paid', label: 'Pagos', count: counts.paid }
   ];
 
-  const ativos = [];
-  if (searchTerm) ativos.push({ key: 'busca', label: `"${searchTerm}"`, onRemove: () => onSearchChange('') });
-  if (statusFilter !== 'all') ativos.push({ key: 'status', label: STATUS_LABEL[statusFilter], onRemove: () => onStatusFilterChange('all') });
-  if (categoryFilter !== 'all') ativos.push({ key: 'cat', label: categoryFilter, onRemove: () => onCategoryFilterChange('all') });
+  const temFiltroAtivo =
+    Boolean(searchTerm.trim()) ||
+    statusFilter !== 'all' ||
+    typeFilter !== 'all' ||
+    categoryFilter !== 'all';
+
+  const mobileSortValue = `${sortKey}:${sortDir}`;
 
   return (
-    <section className="filters" aria-label="Filtros">
+    <div className="sheet-toolbar" role="region" aria-label="Filtros da planilha">
       <div className="search">
-        <label htmlFor="busca" className="sr-only">Buscar despesas</label>
-        <Search size={18} className="search-icon" aria-hidden="true" />
+        <label htmlFor="busca" className="sr-only">Filtrar lançamentos</label>
+        <Search size={15} className="search-icon" aria-hidden="true" />
         <input
           id="busca"
           type="search"
           className="input"
-          placeholder="Buscar por descrição ou categoria"
+          placeholder="Filtrar por descrição ou categoria… (/)"
           value={searchTerm}
           onChange={(e) => onSearchChange(e.target.value)}
           autoComplete="off"
         />
         {searchTerm && (
-          <button type="button" className="search-clear" aria-label="Limpar busca" onClick={() => onSearchChange('')}>
-            <X size={16} aria-hidden="true" />
+          <button
+            type="button"
+            className="search-clear"
+            aria-label="Limpar busca"
+            onClick={() => onSearchChange('')}
+          >
+            <X size={14} aria-hidden="true" />
           </button>
         )}
       </div>
@@ -63,6 +72,20 @@ export default function ExpenseFilters({
         </div>
 
         <div className="select-wrap">
+          <label htmlFor="filtro-tipo" className="sr-only">Tipo de lançamento</label>
+          <select
+            id="filtro-tipo"
+            className="select"
+            value={typeFilter}
+            onChange={(e) => onTypeFilterChange(e.target.value)}
+          >
+            <option value="all">Entradas e saídas</option>
+            <option value="SAIDA">Apenas saídas</option>
+            <option value="ENTRADA">Apenas entradas</option>
+          </select>
+        </div>
+
+        <div className="select-wrap">
           <label htmlFor="filtro-categoria" className="sr-only">Categoria</label>
           <select
             id="filtro-categoria"
@@ -77,38 +100,32 @@ export default function ExpenseFilters({
           </select>
         </div>
 
-        <div className="select-wrap">
-          <label htmlFor="filtro-ordem" className="sr-only">Ordenar</label>
+        <div className="select-wrap show-mobile-sort">
+          <label htmlFor="filtro-ordem-mobile" className="sr-only">Ordenar</label>
           <select
-            id="filtro-ordem"
+            id="filtro-ordem-mobile"
             className="select"
-            value={sortBy}
-            onChange={(e) => onSortByChange(e.target.value)}
+            value={mobileSortValue}
+            onChange={(e) => {
+              const [k, d] = e.target.value.split(':');
+              onMobileSortChange(k, d);
+            }}
           >
-            <option value="newest">Mais recentes</option>
-            <option value="oldest">Mais antigas</option>
-            <option value="highest">Maior valor</option>
-            <option value="lowest">Menor valor</option>
+            <option value="id:desc">Mais recentes</option>
+            <option value="id:asc">Mais antigos</option>
+            <option value="valor:desc">Maior valor</option>
+            <option value="valor:asc">Menor valor</option>
+            <option value="descricao:asc">Descrição (A–Z)</option>
           </select>
         </div>
-      </div>
 
-      {ativos.length > 0 && (
-        <div className="active-filters">
-          <span>Filtrando por:</span>
-          {ativos.map((f) => (
-            <span key={f.key} className="tag">
-              {f.label}
-              <button type="button" aria-label={`Remover filtro ${f.label}`} onClick={f.onRemove}>
-                <X size={14} aria-hidden="true" />
-              </button>
-            </span>
-          ))}
-          <button type="button" className="btn btn-ghost btn-xs" onClick={onClearAll}>
-            Limpar filtros
+        {temFiltroAtivo && (
+          <button type="button" className="btn btn-secondary btn-xs" onClick={onClearAll}>
+            <X size={13} aria-hidden="true" />
+            Limpar
           </button>
-        </div>
-      )}
-    </section>
+        )}
+      </div>
+    </div>
   );
 }

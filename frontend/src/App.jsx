@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Plus, TriangleAlert } from 'lucide-react';
+import { Plus, TriangleAlert } from 'lucide-react';
 import Header from './components/Header';
 import FaltaPagar, { FaltaPagarSkeleton } from './components/FaltaPagar';
 import ExpenseFilters from './components/ExpenseFilters';
@@ -14,35 +14,21 @@ import {
   temSessao, sair, quandoPerderSessao
 } from './services/api';
 import { isPago } from './utils/format';
-import { mesAtual, rotuloMes, somarMeses } from './utils/meses';
+import { isEntrada, rotuloMetodo, rotuloStatus } from './utils/despesas';
+import { mesAtual } from './utils/meses';
 import './App.css';
 
 const TOAST_DURACAO = 5000;
-// Tempo em que a conta recém-paga fica visível, carimbada, antes de sair de "Falta pagar".
-const CARIMBO_DURACAO = 900;
+const CARIMBO_DURACAO = 700;
 
 function mensagemDeErro(err) {
   if (err?.kind === 'network') return 'Sem conexão com o servidor.';
-  if (err?.kind === 'not_found') return 'Essa despesa não existe mais.';
-  if (err?.kind === 'validation') return 'Ela tem dados que o servidor não aceita mais.';
-  if (err?.kind === 'rate_limit') return 'Muitas requisições seguidas. Espere um pouco.';
+  if (err?.kind === 'not_found') return 'Esse lançamento não existe mais.';
+  if (err?.kind === 'validation') return 'Os dados não são aceitos pelo servidor.';
+  if (err?.kind === 'rate_limit') return 'Muitas requisições seguidas. Aguarde um instante.';
   return 'O servidor encontrou um erro.';
 }
 
-function buscarTudo(mes) {
-  return Promise.all([getDespesas(mes), getCategorias()]);
-}
-
-function rolarAteLista() {
-  const titulo = document.getElementById('lista-titulo');
-  if (!titulo) return;
-  const reduzirMovimento = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  titulo.focus({ preventScroll: true });
-  titulo.scrollIntoView({ behavior: reduzirMovimento ? 'auto' : 'smooth', block: 'start' });
-}
-
-// Sem sessão, mostra o login. Ao sair (ou quando o token vence), o Painel desmonta:
-// nada da conta anterior fica na memória da página.
 export default function App() {
   const [logado, setLogado] = useState(temSessao);
   const [aviso, setAviso] = useState(null);
@@ -66,36 +52,80 @@ export default function App() {
   return logado ? <Painel onSair={handleSair} /> : <Login aviso={aviso} onEntrar={handleEntrar} />;
 }
 
+function compararLinhas(a, b, sortKey, sortDir) {
+  const fator = sortDir === 'asc' ? 1 : -1;
+  let cmp = 0;
+
+  switch (sortKey) {
+    case 'descricao':
+      cmp = (a.descricao || '').localeCompare(b.descricao || '', 'pt-BR');
+      break;
+    case 'tipo':
+      cmp = (a.tipo || 'SAIDA').localeCompare(b.tipo || 'SAIDA', 'pt-BR');
+      break;
+    case 'categoria':
+      cmp = (a.categoria || '').localeCompare(b.categoria || '', 'pt-BR');
+      break;
+    case 'metodo': {
+      const ma = isEntrada(a) ? '' : rotuloMetodo(a.metodoPagamento);
+      const mb = isEntrada(b) ? '' : rotuloMetodo(b.metodoPagamento);
+      cmp = ma.localeCompare(mb, 'pt-BR');
+      break;
+    }
+    case 'parcelas':
+      cmp = (Number(a.parcelas) || 1) - (Number(b.parcelas) || 1);
+      break;
+    case 'status':
+      cmp = rotuloStatus(a).localeCompare(rotuloStatus(b), 'pt-BR');
+      break;
+    case 'valor':
+      cmp = (Number(a.valor) || 0) - (Number(b.valor) || 0);
+      break;
+    case 'id':
+    default:
+      cmp = (a.id || 0) - (b.id || 0);
+      break;
+  }
+
+  if (cmp === 0) cmp = (b.id || 0) - (a.id || 0);
+  return cmp * fator;
+}
+
 function Painel({ onSair }) {
-  // Mês aberto na tela ('AAAA-MM'). A lista, o resumo e os lançamentos novos são deste mês.
   const [mes, setMes] = useState(mesAtual);
   const mesRef = useRef(mes);
+  const [mesCarregado, setMesCarregado] = useState(null);
+  const mesCarregadoRef = useRef(null);
+
   const [despesas, setDespesas] = useState([]);
   const [categorias, setCategorias] = useState([]);
-  // 'loading' só antes do primeiro carregamento; depois 'ready', 'demo' ou 'error'.
   const [status, setStatus] = useState('loading');
   const [loading, setLoading] = useState(true);
-  const [hasLoaded, setHasLoaded] = useState(false);
 
-  // null | { type: 'form', despesa? } | { type: 'details', id }
   const [modal, setModal] = useState(null);
   const [toast, setToast] = useState(null);
-  // Despesa que acabou de ser marcada como paga: o carimbo dela entra animado.
   const [carimbadaId, setCarimbadaId] = useState(null);
   const carimboTimer = useRef(null);
 
-  useEffect(() => () => clearTimeout(carimboTimer.current), []);
+  const [togglingIds, setTogglingIds] = useState(() => new Set());
+  const togglingIdsRef = useRef(new Set());
+
+  // Rastreia todas as exclusões aguardando expiração do "Desfazer" ou ainda em voo na rede.
+  const pendingDeletesRef = useRef(new Map());
+
   const toastRef = useRef(null);
   const toastSeq = useRef(0);
+  const loadDataRef = useRef(null);
 
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [typeFilter, setTypeFilter] = useState('all');
   const [categoryFilter, setCategoryFilter] = useState('all');
-  const [sortBy, setSortBy] = useState('newest');
+  const [sortKey, setSortKey] = useState('id');
+  const [sortDir, setSortDir] = useState('desc');
 
-  // ---------- Toast ----------
-  // Um aviso por vez. Ao ser substituído ou expirar, executa onExpire
-  // (é ali que a exclusão com "Desfazer" é enviada de verdade).
+  useEffect(() => () => clearTimeout(carimboTimer.current), []);
+
   const closeToast = useCallback((id, motivo) => {
     const atual = toastRef.current;
     if (!atual || atual.id !== id) return;
@@ -114,63 +144,72 @@ function Painel({ onSair }) {
     anterior?.onExpire?.();
   }, []);
 
-  // ---------- Carregamento ----------
-  // Refs para o loadData ler o valor atual sem precisar ser recriado.
-  const hasLoadedRef = useRef(false);
-  const loadDataRef = useRef(null);
+  const estaPendenteDeExclusao = useCallback((item) => {
+    for (const pendente of pendingDeletesRef.current.values()) {
+      if (item.id === pendente.id) return true;
+      if (pendente.compraId && item.compraId === pendente.compraId) return true;
+    }
+    return false;
+  }, []);
 
-  const aplicarResultado = useCallback(([resultado, cats]) => {
-    setCategorias(cats);
-
+  const aplicarDespesas = useCallback((pedido, resultado) => {
     if (resultado.data) {
-      // Uma exclusão ainda no prazo do "Desfazer" não deve reaparecer na lista
-      // (nem as outras parcelas da mesma compra, se a pessoa trocar de mês nesse meio-tempo).
-      const pendente = toastRef.current?.pendingDelete;
-      setDespesas(resultado.data.filter((d) =>
-        !pendente || (d.id !== pendente.id && !(pendente.compraId && d.compraId === pendente.compraId))
-      ));
+      setDespesas(resultado.data.filter((d) => !estaPendenteDeExclusao(d)));
+      setMesCarregado(pedido);
+      mesCarregadoRef.current = pedido;
       setStatus(resultado.isFallback ? 'demo' : 'ready');
-      setHasLoaded(true);
-    } else if (hasLoadedRef.current) {
-      // Já havia dados na tela: mantém o que tem e avisa.
+    } else if (mesCarregadoRef.current === pedido) {
+      // Falha ao recarregar o mês já aberto: preserva as linhas atuais e alerta no toast.
       showToast({
         variant: 'error',
-        message: `Não foi possível atualizar a lista. ${mensagemDeErro(resultado.error)}`,
+        message: `Não foi possível atualizar a planilha. ${mensagemDeErro(resultado.error)}`,
         actionLabel: 'Tentar de novo',
         onAction: () => loadDataRef.current?.()
       });
     } else {
+      // Falha ao abrir um mês novo: limpa linhas do mês anterior para nunca exibir mês errado.
+      setDespesas([]);
+      setMesCarregado(null);
+      mesCarregadoRef.current = null;
       setStatus('error');
     }
     setLoading(false);
-  }, [showToast]);
+  }, [estaPendenteDeExclusao, showToast]);
 
-  // Recarregar (botão do header, "Tentar de novo", "Reconectar").
-  // Resposta que chega depois de a pessoa trocar de mês é descartada.
-  const loadData = useCallback(() => {
-    const pedido = mesRef.current;
-    setLoading(true);
-    return buscarTudo(pedido).then((r) => {
-      if (pedido === mesRef.current) aplicarResultado(r);
-    });
-  }, [aplicarResultado]);
-
-  useEffect(() => {
-    hasLoadedRef.current = hasLoaded;
-    loadDataRef.current = loadData;
-  }, [hasLoaded, loadData]);
-
-  // Carrega o mês aberto: no início e a cada troca de mês.
-  // "ativo" descarta a resposta de um mês que a pessoa já deixou para trás.
+  // Categorias pertencem à conta (não mudam a cada troca de mês): busca ao abrir e no Recarregar.
   useEffect(() => {
     let ativo = true;
-    buscarTudo(mes).then((r) => {
-      if (ativo) aplicarResultado(r);
+    getCategorias().then((cats) => {
+      if (ativo) setCategorias(cats);
     });
     return () => {
       ativo = false;
     };
-  }, [mes, aplicarResultado]);
+  }, []);
+
+  // Carrega os lançamentos sempre que o mês selecionado muda.
+  useEffect(() => {
+    let ativo = true;
+    getDespesas(mes).then((resultado) => {
+      if (ativo) aplicarDespesas(mes, resultado);
+    });
+    return () => {
+      ativo = false;
+    };
+  }, [mes, aplicarDespesas]);
+
+  const loadData = useCallback(() => {
+    const pedido = mesRef.current;
+    setLoading(true);
+    return Promise.all([getDespesas(pedido), getCategorias()]).then(([resultado, cats]) => {
+      setCategorias(cats);
+      if (pedido === mesRef.current) aplicarDespesas(pedido, resultado);
+    });
+  }, [aplicarDespesas]);
+
+  useEffect(() => {
+    loadDataRef.current = loadData;
+  }, [loadData]);
 
   function irParaMes(novo) {
     if (novo === mes) return;
@@ -179,25 +218,59 @@ function Painel({ onSair }) {
     setMes(novo);
   }
 
-  // Se a pessoa fechar a aba durante o "Desfazer", a exclusão ainda é enviada.
-  useEffect(() => {
-    function handlePageHide() {
-      const id = toastRef.current?.pendingDelete?.id;
-      if (id != null) deleteDespesa(id, { keepalive: true }).catch(() => {});
+  // Envia imediatamente todas as exclusões ainda aguardando o timer "Desfazer"
+  // (usado ao fechar a aba e ANTES de limpar o token no logout).
+  const efetivarExclusoesPendentes = useCallback(() => {
+    for (const [id, registro] of pendingDeletesRef.current.entries()) {
+      if (!registro.enviado) {
+        registro.enviado = true;
+        deleteDespesa(id, { keepalive: true }).catch(() => {});
+      }
+      pendingDeletesRef.current.delete(id);
     }
-    window.addEventListener('pagehide', handlePageHide);
-    return () => window.removeEventListener('pagehide', handlePageHide);
   }, []);
 
-  const isInitialLoading = loading && !hasLoaded;
-  const showSkeleton = useDelayedFlag(isInitialLoading, 300);
+  useEffect(() => {
+    window.addEventListener('pagehide', efetivarExclusoesPendentes);
+    return () => window.removeEventListener('pagehide', efetivarExclusoesPendentes);
+  }, [efetivarExclusoesPendentes]);
 
-  // ---------- Ações ----------
-  const closeModal = useCallback(() => setModal(null), []);
-
-  function openNew() {
-    setModal({ type: 'form' });
+  function handleLogout() {
+    toastRef.current = null;
+    efetivarExclusoesPendentes();
+    onSair();
   }
+
+  // Atalhos de planilha: "/" foca a busca, "n" foca a linha rápida (ou abre modal no celular).
+  useEffect(() => {
+    function handleAtalhos(e) {
+      if (modal || e.metaKey || e.ctrlKey || e.altKey) return;
+      const tag = document.activeElement?.tagName;
+      if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || document.activeElement?.isContentEditable) {
+        return;
+      }
+      if (e.key === '/') {
+        e.preventDefault();
+        document.getElementById('busca')?.focus();
+      } else if (e.key === 'n' || e.key === 'N') {
+        e.preventDefault();
+        const campoRapido = document.getElementById('quick-descricao');
+        if (campoRapido && campoRapido.offsetParent !== null) {
+          campoRapido.focus();
+        } else {
+          setModal({ type: 'form' });
+        }
+      }
+    }
+    window.addEventListener('keydown', handleAtalhos);
+    return () => window.removeEventListener('keydown', handleAtalhos);
+  }, [modal]);
+
+  const aguardandoMes = loading && mesCarregado !== mes;
+  const showSkeleton = useDelayedFlag(aguardandoMes, 250);
+
+  const closeModal = useCallback(() => setModal(null), []);
+  const openNew = useCallback(() => setModal({ type: 'form' }), []);
 
   async function handleSave(payload, id) {
     if (id != null) {
@@ -206,30 +279,36 @@ function Painel({ onSair }) {
       showToast({ message: `Alterações em "${atualizada.descricao}" salvas.` });
     } else {
       const criada = await createDespesa(payload);
-      if (criada.mes === mesRef.current) setDespesas((prev) => [criada, ...prev]);
+      if (!criada.mes || criada.mes === mesRef.current) {
+        setDespesas((prev) => [criada, ...prev]);
+      }
       showToast({
         message: Number(criada.parcelas) > 1 && criada.parcelaAtual
-          ? `"${criada.descricao}" cadastrada em ${criada.parcelas} parcelas, uma por mês.`
-          : `"${criada.descricao}" cadastrada.`
+          ? `"${criada.descricao}" lançada em ${criada.parcelas} parcelas mensais.`
+          : `"${criada.descricao}" adicionada à planilha.`
       });
     }
-    // Se estava em modo demonstração e salvou, a API voltou: recarrega os dados reais.
     if (status === 'demo') loadData();
   }
 
   async function handleTogglePaid(item) {
+    if (togglingIdsRef.current.has(item.id)) return;
+
+    const statusAnterior = item.status;
     const novoStatus = isPago(item) ? 'PENDENTE' : 'PAGO';
+
+    togglingIdsRef.current.add(item.id);
+    setTogglingIds(new Set(togglingIdsRef.current));
+
     clearTimeout(carimboTimer.current);
-    // O carimbo bate nos dois sentidos: PAGO ao pagar, PENDENTE ao desfazer.
     setCarimbadaId(item.id);
-    // Limpa depois da animação, para o carimbo não bater de novo se a linha for remontada.
     carimboTimer.current = setTimeout(() => setCarimbadaId(null), CARIMBO_DURACAO);
     setDespesas((prev) => prev.map((d) => (d.id === item.id ? { ...d, status: novoStatus } : d)));
 
     try {
       const atualizada = await updateDespesa(item.id, { ...item, status: novoStatus });
       setDespesas((prev) => prev.map((d) => (d.id === item.id ? atualizada : d)));
-      const entrada = item.tipo === 'ENTRADA';
+      const entrada = isEntrada(item);
       showToast({
         message: novoStatus === 'PAGO'
           ? `"${item.descricao}" marcada como ${entrada ? 'recebida' : 'paga'}.`
@@ -238,38 +317,51 @@ function Painel({ onSair }) {
     } catch (err) {
       if (err.kind === 'not_found') {
         setDespesas((prev) => prev.filter((d) => d.id !== item.id));
-        showToast({ variant: 'error', message: `"${item.descricao}" não existe mais e saiu da lista.` });
-        return;
+        showToast({ variant: 'error', message: `"${item.descricao}" não existe mais e saiu da planilha.` });
+      } else {
+        setDespesas((prev) => prev.map((d) => (d.id === item.id ? { ...d, status: statusAnterior } : d)));
+        showToast({
+          variant: 'error',
+          message: `Não foi possível atualizar "${item.descricao}". ${mensagemDeErro(err)}`,
+          ...(err.kind === 'validation'
+            ? { actionLabel: 'Editar', onAction: () => setModal({ type: 'form', despesa: item }) }
+            : { actionLabel: 'Tentar de novo', onAction: () => handleTogglePaid(item) })
+        });
       }
-      setDespesas((prev) => prev.map((d) => (d.id === item.id ? { ...d, status: item.status } : d)));
-      showToast({
-        variant: 'error',
-        message: `Não foi possível atualizar "${item.descricao}". ${mensagemDeErro(err)}`,
-        // 400 não se resolve repetindo: leva para a edição (ex.: forma de pagamento antiga).
-        ...(err.kind === 'validation'
-          ? { actionLabel: 'Editar', onAction: () => setModal({ type: 'form', despesa: item }) }
-          : { actionLabel: 'Tentar de novo', onAction: () => handleTogglePaid(item) })
-      });
+    } finally {
+      togglingIdsRef.current.delete(item.id);
+      setTogglingIds(new Set(togglingIdsRef.current));
     }
   }
 
-  function restaurar(item, index) {
-    // Se a pessoa já trocou de mês, o item volta sozinho ao reabrir o mês dele.
-    if (item.mes && item.mes !== mesRef.current) return;
+  function restaurarLinhas(mesOrigem, removidos) {
+    if (mesOrigem && mesCarregadoRef.current !== mesOrigem) return;
     setDespesas((prev) => {
-      if (prev.some((d) => d.id === item.id)) return prev;
       const copia = [...prev];
-      copia.splice(Math.min(index, copia.length), 0, item);
+      removidos
+        .slice()
+        .sort((a, b) => a.index - b.index)
+        .forEach(({ d, index }) => {
+          if (!copia.some((existente) => existente.id === d.id)) {
+            copia.splice(Math.min(index, copia.length), 0, d);
+          }
+        });
       return copia;
     });
   }
 
-  async function confirmarExclusao(item, index) {
+  async function confirmarExclusao(item, mesOrigem, removidos) {
+    const registro = pendingDeletesRef.current.get(item.id);
+    if (!registro || registro.enviado) return;
+    registro.enviado = true;
+
     try {
       await deleteDespesa(item.id);
+      pendingDeletesRef.current.delete(item.id);
     } catch (err) {
-      if (err.kind === 'not_found') return; // já não existia: o resultado é o mesmo
-      restaurar(item, index);
+      pendingDeletesRef.current.delete(item.id);
+      if (err.kind === 'not_found') return;
+      restaurarLinhas(mesOrigem, removidos);
       showToast({
         variant: 'error',
         message: `Não foi possível excluir "${item.descricao}". ${mensagemDeErro(err)}`,
@@ -279,11 +371,20 @@ function Painel({ onSair }) {
     }
   }
 
-  // Exclui da tela na hora e só chama o DELETE quando o aviso expira.
-  // "Desfazer" cancela sem nenhum request, então o id original é preservado.
   function handleDelete(item) {
-    const index = despesas.findIndex((d) => d.id === item.id);
-    setDespesas((prev) => prev.filter((d) => d.id !== item.id));
+    const mesOrigem = item.mes || mesCarregadoRef.current;
+    const ehAlvo = (d) => d.id === item.id || Boolean(item.compraId && d.compraId === item.compraId);
+    const removidos = despesas
+      .map((d, index) => ({ d, index }))
+      .filter(({ d }) => ehAlvo(d));
+
+    pendingDeletesRef.current.set(item.id, {
+      id: item.id,
+      compraId: item.compraId,
+      enviado: false
+    });
+
+    setDespesas((prev) => prev.filter((d) => !ehAlvo(d)));
     setModal((m) => (m?.type === 'details' ? null : m));
     requestAnimationFrame(() => document.getElementById('lista-titulo')?.focus());
 
@@ -292,31 +393,55 @@ function Painel({ onSair }) {
         ? `"${item.descricao}" excluída com as ${item.parcelas} parcelas.`
         : `"${item.descricao}" excluída.`,
       actionLabel: 'Desfazer',
-      pendingDelete: { id: item.id, compraId: item.compraId },
-      onAction: () => restaurar(item, index),
-      onExpire: () => confirmarExclusao(item, index)
+      onAction: () => {
+        pendingDeletesRef.current.delete(item.id);
+        restaurarLinhas(mesOrigem, removidos);
+      },
+      onExpire: () => confirmarExclusao(item, mesOrigem, removidos)
     });
   }
 
-  function handleFilterStatus(valor) {
-    setStatusFilter(valor);
-    requestAnimationFrame(rolarAteLista);
+  function handleToggleSummaryStatus(alvoStatus, alvoTipo) {
+    if (statusFilter === alvoStatus && typeFilter === alvoTipo) {
+      setStatusFilter('all');
+      setTypeFilter('all');
+    } else {
+      setStatusFilter(alvoStatus);
+      setTypeFilter(alvoTipo);
+    }
+  }
+
+  function handleToggleSummaryType(alvoTipo) {
+    if (typeFilter === alvoTipo && statusFilter === 'all') {
+      setTypeFilter('all');
+    } else {
+      setTypeFilter(alvoTipo);
+      setStatusFilter('all');
+    }
+  }
+
+  function handleSortColumn(key) {
+    if (sortKey === key) {
+      setSortDir((atual) => (atual === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortKey(key);
+      setSortDir(key === 'valor' || key === 'id' ? 'desc' : 'asc');
+    }
   }
 
   function clearFilters() {
     setSearchTerm('');
     setStatusFilter('all');
+    setTypeFilter('all');
     setCategoryFilter('all');
   }
 
-  // ---------- Dados derivados ----------
   const categoriasFiltro = useMemo(() => {
     const nomes = new Set(categorias.map((c) => c.nome).filter(Boolean));
     despesas.forEach((d) => d.categoria && nomes.add(d.categoria));
     return Array.from(nomes).sort((a, b) => a.localeCompare(b, 'pt-BR'));
   }, [categorias, despesas]);
 
-  // Busca e categoria primeiro: as contagens do filtro de status usam esse recorte.
   const recorte = useMemo(() => {
     const termo = searchTerm.trim().toLowerCase();
     return despesas.filter((item) => {
@@ -324,10 +449,11 @@ function Painel({ onSair }) {
         !termo ||
         item.descricao?.toLowerCase().includes(termo) ||
         item.categoria?.toLowerCase().includes(termo);
+      const bateTipo = typeFilter === 'all' || (isEntrada(item) ? 'ENTRADA' : 'SAIDA') === typeFilter;
       const bateCategoria = categoryFilter === 'all' || item.categoria === categoryFilter;
-      return bateBusca && bateCategoria;
+      return bateBusca && bateTipo && bateCategoria;
     });
-  }, [despesas, searchTerm, categoryFilter]);
+  }, [despesas, searchTerm, typeFilter, categoryFilter]);
 
   const counts = useMemo(() => {
     const pagas = recorte.filter(isPago).length;
@@ -341,145 +467,112 @@ function Painel({ onSair }) {
         if (statusFilter === 'pending') return !isPago(item);
         return true;
       })
-      .sort((a, b) => {
-        if (sortBy === 'newest') return (b.id || 0) - (a.id || 0);
-        if (sortBy === 'oldest') return (a.id || 0) - (b.id || 0);
-        if (sortBy === 'highest') return (Number(b.valor) || 0) - (Number(a.valor) || 0);
-        if (sortBy === 'lowest') return (Number(a.valor) || 0) - (Number(b.valor) || 0);
-        return 0;
-      });
-  }, [recorte, statusFilter, sortBy]);
+      .sort((a, b) => compararLinhas(a, b, sortKey, sortDir));
+  }, [recorte, statusFilter, sortKey, sortDir]);
 
   const selected = modal?.type === 'details' ? despesas.find((d) => d.id === modal.id) : null;
-  const temDespesas = despesas.length > 0;
-  const noMesAtual = mes === mesAtual();
-  // Ao trocar de mês, a lista antiga some na hora: nada de mostrar outubro com o título de novembro.
-  const trocandoMes = loading && hasLoaded && despesas.length > 0 && despesas[0].mes !== mes;
 
-  // ---------- Conteúdo principal ----------
   let conteudo;
-  if (status === 'error') {
-    conteudo = (
-      <div className="cols single">
-        <div className="ledger">
-          <LoadError onRetry={loadData} />
-        </div>
-      </div>
-    );
-  } else if (isInitialLoading || trocandoMes) {
-    // Antes de 300 ms não mostra nada; depois, skeleton. Nunca R$ 0,00 falso.
+  if (status === 'error' && mesCarregado !== mes) {
+    conteudo = <LoadError onRetry={loadData} />;
+  } else if (aguardandoMes) {
     conteudo = showSkeleton ? (
-      <div className="cols">
+      <div className="sheet-stack">
         <FaltaPagarSkeleton />
-        <div className="ledger">
-          <ExpenseList loading despesas={[]} totalCount={0} filters={{}} categorias={categorias} />
-        </div>
+        <ExpenseList loading despesas={[]} totalCount={0} categorias={categorias} />
       </div>
     ) : (
-      <div className="loading-placeholder" aria-busy="true" aria-label="Carregando despesas" />
+      <div className="loading-placeholder" aria-busy="true" aria-label="Carregando planilha" />
     );
   } else {
     conteudo = (
-      <div className={`cols ${temDespesas ? '' : 'single'}`}>
-        {temDespesas && (
-          <FaltaPagar
-            lancamentos={despesas}
-            onFilterStatus={handleFilterStatus}
-            onTogglePaid={handleTogglePaid}
-            carimbadaId={carimbadaId}
-            onOpenDetails={(item) => setModal({ type: 'details', id: item.id })}
-          />
-        )}
-        <div className="ledger">
-          <ExpenseList
-            loading={false}
-            toolbar={temDespesas && (
-              <ExpenseFilters
-                searchTerm={searchTerm}
-                onSearchChange={setSearchTerm}
-                statusFilter={statusFilter}
-                onStatusFilterChange={setStatusFilter}
-                categoryFilter={categoryFilter}
-                onCategoryFilterChange={setCategoryFilter}
-                categories={categoriasFiltro}
-                sortBy={sortBy}
-                onSortByChange={setSortBy}
-                counts={counts}
-                onClearAll={clearFilters}
-              />
-            )}
-            despesas={filteredDespesas}
-            totalCount={despesas.length}
-            filters={{ searchTerm: searchTerm.trim(), statusFilter, categoryFilter }}
-            categorias={categorias}
-            onOpenNew={openNew}
-            onClearFilters={clearFilters}
-            onOpenDetails={(item) => setModal({ type: 'details', id: item.id })}
-            onEdit={(item) => setModal({ type: 'form', despesa: item })}
-            onDelete={handleDelete}
-            onTogglePaid={handleTogglePaid}
-            carimbadaId={carimbadaId}
-          />
-        </div>
+      <div className="sheet-stack">
+        <FaltaPagar
+          lancamentos={despesas}
+          statusFilter={statusFilter}
+          typeFilter={typeFilter}
+          onToggleStatusFilter={handleToggleSummaryStatus}
+          onToggleTypeFilter={handleToggleSummaryType}
+        />
+
+        <ExpenseList
+          loading={false}
+          toolbar={
+            <ExpenseFilters
+              searchTerm={searchTerm}
+              onSearchChange={setSearchTerm}
+              statusFilter={statusFilter}
+              onStatusFilterChange={setStatusFilter}
+              typeFilter={typeFilter}
+              onTypeFilterChange={setTypeFilter}
+              categoryFilter={categoryFilter}
+              onCategoryFilterChange={setCategoryFilter}
+              categories={categoriasFiltro}
+              sortKey={sortKey}
+              sortDir={sortDir}
+              onMobileSortChange={(k, d) => {
+                setSortKey(k);
+                setSortDir(d);
+              }}
+              counts={counts}
+              onClearAll={clearFilters}
+            />
+          }
+          despesas={filteredDespesas}
+          allDespesas={despesas}
+          totalCount={despesas.length}
+          categorias={categorias}
+          mes={mes}
+          sortKey={sortKey}
+          sortDir={sortDir}
+          onSortColumn={handleSortColumn}
+          onQuickSave={(payload) => handleSave(payload)}
+          onOpenNew={openNew}
+          onClearFilters={clearFilters}
+          onOpenDetails={(item) => setModal({ type: 'details', id: item.id })}
+          onEdit={(item) => setModal({ type: 'form', despesa: item })}
+          onDelete={handleDelete}
+          onTogglePaid={handleTogglePaid}
+          togglingIds={togglingIds}
+          carimbadaId={carimbadaId}
+        />
       </div>
     );
   }
 
   return (
     <div className="app-layout">
-      <Header status={status} onOpenModal={openNew} onRefresh={loadData} refreshing={loading} onSair={onSair} />
+      <Header
+        status={status}
+        mes={mes}
+        onChangeMes={irParaMes}
+        onOpenModal={openNew}
+        onRefresh={loadData}
+        refreshing={loading}
+        onSair={handleLogout}
+      />
 
       {status === 'demo' && (
         <div className="banner" role="status">
           <div className="banner-inner">
-            <TriangleAlert size={18} className="banner-icon" aria-hidden="true" />
+            <TriangleAlert size={16} className="banner-icon" aria-hidden="true" />
             <div>
-              <b>Exibindo dados de exemplo.</b> Alterações não serão salvas.
+              <b>Modo demonstração (API offline).</b> Os dados exibidos são de exemplo e alterações não serão gravadas.
             </div>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={loadData} disabled={loading}>
+            <button type="button" className="btn btn-secondary btn-xs" onClick={loadData} disabled={loading}>
               Reconectar
             </button>
           </div>
         </div>
       )}
 
-      <main className="page">
-        <header className="view-head">
-          <div>
-            <div className="mes-nav">
-              <button
-                type="button"
-                className="icon-btn"
-                aria-label={`Mês anterior: ${rotuloMes(somarMeses(mes, -1))}`}
-                onClick={() => irParaMes(somarMeses(mes, -1))}
-              >
-                <ChevronLeft size={22} aria-hidden="true" />
-              </button>
-              <h1 aria-live="polite">{rotuloMes(mes)}</h1>
-              <button
-                type="button"
-                className="icon-btn"
-                aria-label={`Próximo mês: ${rotuloMes(somarMeses(mes, 1))}`}
-                onClick={() => irParaMes(somarMeses(mes, 1))}
-              >
-                <ChevronRight size={22} aria-hidden="true" />
-              </button>
-            </div>
-            <p>Entradas e saídas do mês. O que você lançar agora entra em {rotuloMes(mes).toLowerCase()}.</p>
-          </div>
-          {!noMesAtual && (
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => irParaMes(mesAtual())}>
-              Voltar para o mês atual
-            </button>
-          )}
-        </header>
+      <main className="workbook">
         {conteudo}
       </main>
 
-      {/* No celular, "Nova despesa" fica fixo no rodapé, na zona do polegar. */}
       <div className="fab-bar">
         <button type="button" className="btn btn-primary" onClick={openNew}>
-          <Plus size={20} aria-hidden="true" />
+          <Plus size={18} aria-hidden="true" />
           Novo lançamento
         </button>
       </div>
@@ -503,6 +596,7 @@ function Painel({ onSair }) {
           expense={selected}
           categorias={categorias}
           carimbada={selected.id === carimbadaId}
+          toggling={togglingIds.has(selected.id)}
           onClose={closeModal}
           onEdit={(item) => setModal({ type: 'form', despesa: item })}
           onDelete={handleDelete}

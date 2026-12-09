@@ -1,109 +1,115 @@
 import React from 'react';
-import { formatCurrency, isPago, pluralize } from '../utils/format';
-import { isEntrada, rotuloMetodo, rotuloPagamento } from '../utils/despesas';
-import { StatusBadge } from './ExpenseList';
-
-// Quantos canhotos aparecem na faixa antes do atalho "Ver todas".
-const MAX_VISIVEIS = 5;
-
-function soma(lista) {
-  return lista.reduce((acc, d) => acc + (Number(d.valor) || 0), 0);
-}
+import { formatCurrency, isPago, paraCentavos, pluralize, somarMoeda } from '../utils/format';
+import { isEntrada } from '../utils/despesas';
 
 export function FaltaPagarSkeleton() {
   return (
-    <section className="owed" aria-busy="true" aria-label="Carregando o que falta pagar">
-      <div className="owed-head skel-stack">
-        <div className="skel" style={{ width: 110, height: 16 }} />
-        <div className="skel" style={{ width: 240, height: 52 }} />
-        <div className="skel" style={{ width: 150, height: 16 }} />
-      </div>
+    <section className="summary-strip" aria-busy="true" aria-label="Carregando resumo do mês">
+      {[1, 2, 3, 4, 5].map((i) => (
+        <div key={i} className="summary-cell">
+          <div className="skel" style={{ width: 84, height: 12 }} />
+          <div className="skel" style={{ width: 128, height: 22, marginTop: 8 }} />
+          <div className="skel" style={{ width: 96, height: 11, marginTop: 6 }} />
+        </div>
+      ))}
     </section>
   );
 }
 
-// Responde à primeira pergunta da tela: quanto falta pagar no mês e quais contas somam esse valor.
-// Sempre considera todos os lançamentos do mês, sem os filtros da lista ao lado.
-// "Falta pagar" só olha as saídas; as entradas entram no saldo do rodapé.
-// A conta recém-paga (carimbadaId) fica na lista por um instante, já carimbada, e só então sai:
-// quem pagou pelo celular vê o carimbo aqui, sem rolar até a lista.
-export default function FaltaPagar({ lancamentos, carimbadaId, onFilterStatus, onTogglePaid, onOpenDetails }) {
+// Faixa superior estilo células-resumo de planilha: sempre considera o mês inteiro
+// (independente de busca textual), usando centavos inteiros para evitar "-R$ 0,00".
+// Clicar em Falta pagar, Entradas, Saídas ou Já pago filtra (ou limpa o filtro) direto na grade.
+export default function FaltaPagar({
+  lancamentos,
+  statusFilter,
+  typeFilter,
+  onToggleStatusFilter,
+  onToggleTypeFilter
+}) {
   const entradas = lancamentos.filter(isEntrada);
-  const despesas = lancamentos.filter((d) => !isEntrada(d));
-  const saldo = soma(entradas) - soma(despesas);
-  const pagas = despesas.filter(isPago);
-  const pendentes = despesas
-    .filter((d) => !isPago(d))
-    .sort((a, b) => (Number(b.valor) || 0) - (Number(a.valor) || 0));
-  const naLista = despesas
-    .filter((d) => !isPago(d) || d.id === carimbadaId)
-    .sort((a, b) => (Number(b.valor) || 0) - (Number(a.valor) || 0));
-  const visiveis = naLista.slice(0, MAX_VISIVEIS);
+  const saidas = lancamentos.filter((d) => !isEntrada(d));
+  const pendentes = saidas.filter((d) => !isPago(d));
+  const pagas = saidas.filter(isPago);
+
+  const totalEntradas = somarMoeda(entradas);
+  const totalSaidas = somarMoeda(saidas);
+  const totalPendente = somarMoeda(pendentes);
+  const totalPago = somarMoeda(pagas);
+
+  const saldoCentavos = paraCentavos(totalEntradas) - paraCentavos(totalSaidas);
+  const saldo = saldoCentavos === 0 ? 0 : saldoCentavos / 100;
 
   return (
-    <section className="owed" aria-labelledby="falta-titulo">
-      <div className="owed-head">
-        <h2 id="falta-titulo" className="caps">Falta pagar</h2>
-        <p className="owed-total money">{formatCurrency(soma(pendentes))}</p>
-        <p className="owed-sub">
+    <section className="summary-strip" aria-label="Resumo financeiro do mês">
+      <button
+        type="button"
+        className={`summary-cell summary-cell-btn is-owed-cell ${statusFilter === 'pending' && typeFilter === 'SAIDA' ? 'is-active' : ''}`}
+        onClick={() => onToggleStatusFilter('pending', 'SAIDA')}
+        aria-pressed={statusFilter === 'pending' && typeFilter === 'SAIDA'}
+      >
+        <span className="cell-label">Falta pagar</span>
+        <span className={`cell-value money ${pendentes.length > 0 ? 'is-owed' : ''}`}>
+          {formatCurrency(totalPendente)}
+        </span>
+        <span className="cell-meta">
           {pendentes.length > 0
-            ? pluralize(pendentes.length, 'conta pendente', 'contas pendentes')
-            : 'Nenhuma conta pendente.'}
-        </p>
+            ? pluralize(pendentes.length, 'saída pendente', 'saídas pendentes')
+            : 'Tudo em dia'}
+        </span>
+      </button>
 
-        <dl className="owed-foot">
-          <div>
-            <dt>Já pago ({pluralize(pagas.length, 'despesa', 'despesas')})</dt>
-            <dd className="money">{formatCurrency(soma(pagas))}</dd>
-            {pagas.length > 0 && (
-              <button type="button" className="link-btn" onClick={() => onFilterStatus('paid')}>
-                Ver pagas
-              </button>
-            )}
-          </div>
-          <div>
-            <dt>Saldo do mês</dt>
-            <dd className={`money ${saldo < 0 ? 'is-negativo' : ''}`}>{formatCurrency(saldo)}</dd>
-            <span className="owed-conta money">
-              {formatCurrency(soma(entradas))} de entradas − {formatCurrency(soma(despesas))} de saídas
-            </span>
-          </div>
-        </dl>
+      <button
+        type="button"
+        className={`summary-cell summary-cell-btn ${typeFilter === 'ENTRADA' && statusFilter === 'all' ? 'is-active' : ''}`}
+        onClick={() => onToggleTypeFilter('ENTRADA')}
+        aria-pressed={typeFilter === 'ENTRADA' && statusFilter === 'all'}
+      >
+        <span className="cell-label">Entradas</span>
+        <span className="cell-value money is-positive">
+          {totalEntradas > 0 ? `+ ${formatCurrency(totalEntradas)}` : formatCurrency(0)}
+        </span>
+        <span className="cell-meta">
+          {pluralize(entradas.length, 'lançamento', 'lançamentos')}
+        </span>
+      </button>
+
+      <button
+        type="button"
+        className={`summary-cell summary-cell-btn ${typeFilter === 'SAIDA' && statusFilter === 'all' ? 'is-active' : ''}`}
+        onClick={() => onToggleTypeFilter('SAIDA')}
+        aria-pressed={typeFilter === 'SAIDA' && statusFilter === 'all'}
+      >
+        <span className="cell-label">Saídas</span>
+        <span className="cell-value money">{formatCurrency(totalSaidas)}</span>
+        <span className="cell-meta">
+          {pluralize(saidas.length, 'despesa', 'despesas')}
+        </span>
+      </button>
+
+      <button
+        type="button"
+        className={`summary-cell summary-cell-btn ${statusFilter === 'paid' && typeFilter === 'SAIDA' ? 'is-active' : ''}`}
+        onClick={() => onToggleStatusFilter('paid', 'SAIDA')}
+        aria-pressed={statusFilter === 'paid' && typeFilter === 'SAIDA'}
+      >
+        <span className="cell-label">Já pago</span>
+        <span className="cell-value money is-muted">{formatCurrency(totalPago)}</span>
+        <span className="cell-meta">
+          {pluralize(pagas.length, 'quitada', 'quitadas')}
+        </span>
+      </button>
+
+      <div className="summary-cell summary-balance">
+        <span className="cell-label">Saldo do mês</span>
+        <span
+          className={`cell-value money ${
+            saldoCentavos < 0 ? 'is-owed' : saldoCentavos > 0 ? 'is-positive' : ''
+          }`}
+        >
+          {saldoCentavos > 0 ? `+ ${formatCurrency(saldo)}` : formatCurrency(saldo)}
+        </span>
+        <span className="cell-meta">Entradas − Saídas</span>
       </div>
-
-      {/* Faixa de canhotos: cada conta pendente ao lado do total. Rola para o lado
-          quando não cabe (no celular, com o polegar; o próximo canhoto fica à vista). */}
-      {visiveis.length > 0 && (
-        <ul className="coupons" aria-label="Contas pendentes">
-          {visiveis.map((item) => (
-            <li key={item.id} className={`coupon ${isPago(item) ? 'is-stamped' : ''}`}>
-              <button type="button" className="coupon-name" onClick={() => onOpenDetails(item)}>
-                {item.descricao}
-              </button>
-              <span className="coupon-val money">{formatCurrency(item.valor)}</span>
-              <span className="coupon-meta">
-                {item.categoria || 'Sem categoria'} · {rotuloPagamento(item) ?? rotuloMetodo(item.metodoPagamento)}
-              </span>
-              {isPago(item) ? (
-                <span className="coupon-stamp"><StatusBadge despesa={item} fresh /></span>
-              ) : (
-                <button type="button" className="link-btn" onClick={() => onTogglePaid(item)}>
-                  Marcar como pago
-                  <span className="sr-only">: {item.descricao}</span>
-                </button>
-              )}
-            </li>
-          ))}
-
-          {pendentes.length > MAX_VISIVEIS && (
-            <li className="coupon coupon-more">
-              <button type="button" className="link-btn" onClick={() => onFilterStatus('pending')}>
-                Ver todas as {pendentes.length} pendentes
-              </button>
-            </li>
-          )}
-        </ul>
-      )}
     </section>
   );
 }
