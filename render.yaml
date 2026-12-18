@@ -42,3 +42,18 @@ services:
       # 32+ caracteres aleatórios. Trocar desloga todo mundo.
       - key: JWT_SECRET
         sync: false
+      # Integração opcional: Bot do Telegram + IA (webhook em /telegram/webhook).
+      - key: AI_PROVIDER
+        value: gemini
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash-lite
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: TELEGRAM_ALLOWED_CHAT_ID
+        sync: false
+      - key: TELEGRAM_USER_EMAIL
+        sync: false
+      - key: TELEGRAM_WEBHOOK_SECRET
+        sync: false

@@ -195,6 +195,72 @@ class DespesaModel {
         return rows[0] ?? null;
     }
 
+    static async listarUltimas(usuarioId, limite = 5) {
+        const { rows } = await pool.query(
+            `SELECT ${COLUNAS} FROM despesas
+            WHERE usuario_id = $1
+            ORDER BY id DESC
+            LIMIT $2`,
+            [usuarioId, limite]
+        );
+        return rows;
+    }
+
+    static async resumoPorUsuario(usuarioId, { mes = null } = {}) {
+        const { rows } = await pool.query(
+            `SELECT tipo, COALESCE(categoria, 'Outros') AS categoria, valor
+            FROM despesas
+            WHERE usuario_id = $1
+              AND ($2::text IS NULL OR mes = to_date($2, 'YYYY-MM'))`,
+            [usuarioId, mes ?? null]
+        );
+
+        let entradasCentavos = 0;
+        let saidasCentavos = 0;
+        const porCategoriaCentavos = {};
+        const porCategoriaEntradaCentavos = {};
+
+        for (const row of rows) {
+            const centavos = Math.round(Number(row.valor) * 100);
+            const categoria = row.categoria || 'Outros';
+            if (row.tipo === 'ENTRADA') {
+                entradasCentavos += centavos;
+                porCategoriaEntradaCentavos[categoria] = (porCategoriaEntradaCentavos[categoria] ?? 0) + centavos;
+            } else {
+                saidasCentavos += centavos;
+                porCategoriaCentavos[categoria] = (porCategoriaCentavos[categoria] ?? 0) + centavos;
+            }
+        }
+
+        const converterMapa = (mapa) => Object.fromEntries(
+            Object.entries(mapa).map(([cat, c]) => [cat, Number((c / 100).toFixed(2))])
+        );
+
+        return {
+            quantidade: rows.length,
+            totalSaidas: Number((saidasCentavos / 100).toFixed(2)),
+            totalEntradas: Number((entradasCentavos / 100).toFixed(2)),
+            saldo: Number(((entradasCentavos - saidasCentavos) / 100).toFixed(2)),
+            porCategoria: converterMapa(porCategoriaCentavos),
+            porCategoriaEntrada: converterMapa(porCategoriaEntradaCentavos)
+        };
+    }
+
+    static async deletarUltima(usuarioId) {
+        const { rows } = await pool.query(
+            `SELECT ${COLUNAS} FROM despesas
+            WHERE usuario_id = $1
+            ORDER BY id DESC
+            LIMIT 1`,
+            [usuarioId]
+        );
+        const ultimo = rows[0] ?? null;
+        if (!ultimo) return null;
+
+        await DespesaModel.deletar(ultimo.id, usuarioId);
+        return ultimo;
+    }
+
     static async deletar(id, usuarioId) {
         const { rowCount } = await pool.query(
             `DELETE FROM despesas
