@@ -7,6 +7,17 @@ import * as z from 'zod';
 // Todos os valores de exemplo do .env.example terminam em "_aqui".
 const semExemplo = (schema) => schema.refine((v) => !v.endsWith('_aqui'), 'ainda é o valor de exemplo do .env.example');
 
+// Converte string vazia (ex.: variável em branco no .env) em undefined antes de validar como opcional.
+const opcionalTexto = (schema = z.string().min(1)) => z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    schema.optional()
+);
+
+const opcionalComPadrao = (schema) => z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    schema
+);
+
 const EnvSchema = z.object({
     // Admin do banco: o contêiner cria este usuário como superusuário. Só aplica o init.sql,
     // por isso é opcional: em produção a API não deve nem conhecer essa senha. Se vier, é validada.
@@ -26,7 +37,21 @@ const EnvSchema = z.object({
     APP_DB_PASSWORD: semExemplo(z.string().min(12)),
     // Assina os tokens de login.
     JWT_SECRET: semExemplo(z.string().min(32)),
-    PORT: z.coerce.number().int().positive().default(3000)
+    PORT: z.coerce.number().int().positive().default(3000),
+    // Integração opcional: Bot do Telegram + IA (zero impacto quando não configurado).
+    AI_PROVIDER: opcionalComPadrao(z.enum(['gemini', 'openrouter', 'offline']).default('gemini')),
+    GEMINI_API_KEY: opcionalTexto(),
+    GEMINI_MODEL: opcionalComPadrao(z.string().min(1).default('gemini-3.5-flash-lite')),
+    OPENROUTER_API_KEY: opcionalTexto(),
+    OPENROUTER_MODEL: opcionalComPadrao(z.string().min(1).default('google/gemini-2.5-flash')),
+    TELEGRAM_BOT_TOKEN: opcionalTexto(),
+    TELEGRAM_ALLOWED_CHAT_ID: opcionalTexto(),
+    TELEGRAM_USER_EMAIL: opcionalTexto(z.string().trim().toLowerCase().email()),
+    TELEGRAM_WEBHOOK_SECRET: opcionalTexto(
+        z.string().regex(/^[A-Za-z0-9_-]{16,256}$/, 'use 16 a 256 caracteres [A-Za-z0-9_-]')
+    ),
+    TELEGRAM_WEBHOOK_URL: opcionalTexto(z.string().url()),
+    RENDER_EXTERNAL_URL: opcionalTexto(z.string().url())
 }).refine((env) => env.APP_DB_USER !== env.POSTGRES_USER, {
     message: 'precisa ser diferente de POSTGRES_USER: a API não conecta como superusuário',
     path: ['APP_DB_USER']

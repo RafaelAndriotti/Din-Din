@@ -180,3 +180,15 @@ Demais rotas exigem `Authorization: Bearer <token>`. Cada usuário enxerga e alt
 | `HOST` | `127.0.0.1` | Interface de escuta (`0.0.0.0` apenas atrás de proxy TLS como Render) |
 | `PORT` | `3000` | Porta HTTP da API |
 | `TRUST_PROXY` | `0` | Número de proxies confiáveis à frente da API (`1` no Render) |
+| `AI_PROVIDER` | `gemini` | Provedor de IA para o bot Telegram (`gemini`, `openrouter` ou `offline`) |
+| `GEMINI_API_KEY` | — | Chave da Gemini API (quando `AI_PROVIDER=gemini`) |
+| `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Modelo Gemini usado na extração |
+| `OPENROUTER_API_KEY` | — | Chave do OpenRouter (quando `AI_PROVIDER=openrouter`) |
+| `TELEGRAM_BOT_TOKEN` | — | Token do bot criado no `@BotFather` |
+| `TELEGRAM_ALLOWED_CHAT_ID` | — | Lista de `chat_id` autorizados (fail-closed quando vazio) |
+| `TELEGRAM_USER_EMAIL` | — | E-mail da conta no Din-Din onde o bot grava os lançamentos |
+| `TELEGRAM_WEBHOOK_SECRET` | — | Segredo (16+ chars `[A-Za-z0-9_-]`) validado em `X-Telegram-Bot-Api-Secret-Token` |
+| `TELEGRAM_WEBHOOK_URL` | `RENDER_EXTERNAL_URL` | URL pública base para registrar `/telegram/webhook` automaticamente no boot |
+
+### 🤖 Bot do Telegram integrado (`POST /telegram/webhook`)
+Quando `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET` e `RENDER_EXTERNAL_URL` (ou `TELEGRAM_WEBHOOK_URL`) estão configurados, a API registra o webhook e o menu de comandos automaticamente no boot. Basta enviar frases em linguagem natural (ex.: *"gastei 48,50 no mercado no crédito em 3x"*) ou usar `/resumo`, `/ultimos`, `/desfazer`, `/excluir <id>` e `/exportar` para gravar e consultar diretamente a sua planilha do Din-Din.

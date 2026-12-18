@@ -53,4 +53,36 @@ describe('Configuração validada no boot (F13)', () => {
         expect(() => lerConfig({ ...valido, JWT_SECRET: segredoCurto })).toThrow(/JWT_SECRET/);
         expect(() => lerConfig({ ...valido, JWT_SECRET: segredoCurto })).not.toThrow(new RegExp(segredoCurto));
     });
+
+    it('trata variáveis opcionais do Telegram/IA vazias como ausentes e aplica padrões', () => {
+        const config = lerConfig({
+            ...valido,
+            AI_PROVIDER: '',
+            GEMINI_API_KEY: '',
+            GEMINI_MODEL: '',
+            TELEGRAM_BOT_TOKEN: '   ',
+            TELEGRAM_USER_EMAIL: '',
+            TELEGRAM_WEBHOOK_SECRET: ''
+        });
+
+        expect(config.AI_PROVIDER).toBe('gemini');
+        expect(config.GEMINI_MODEL).toBe('gemini-3.5-flash-lite');
+        expect(config.GEMINI_API_KEY).toBeUndefined();
+        expect(config.TELEGRAM_BOT_TOKEN).toBeUndefined();
+        expect(config.TELEGRAM_USER_EMAIL).toBeUndefined();
+        expect(config.TELEGRAM_WEBHOOK_SECRET).toBeUndefined();
+    });
+
+    it('valida formato de TELEGRAM_USER_EMAIL e TELEGRAM_WEBHOOK_SECRET quando informados', () => {
+        expect(() => lerConfig({ ...valido, TELEGRAM_USER_EMAIL: 'invalido' })).toThrow(/TELEGRAM_USER_EMAIL/);
+        expect(() => lerConfig({ ...valido, TELEGRAM_WEBHOOK_SECRET: 'curto' })).toThrow(/TELEGRAM_WEBHOOK_SECRET/);
+
+        const ok = lerConfig({
+            ...valido,
+            TELEGRAM_USER_EMAIL: 'Rafa@Exemplo.com',
+            TELEGRAM_WEBHOOK_SECRET: 'abcDEF123456_7890-xyz'
+        });
+        expect(ok.TELEGRAM_USER_EMAIL).toBe('rafa@exemplo.com');
+        expect(ok.TELEGRAM_WEBHOOK_SECRET).toBe('abcDEF123456_7890-xyz');
+    });
 });

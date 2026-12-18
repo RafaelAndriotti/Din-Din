@@ -79,6 +79,47 @@ describe('Camada Model (MVC) - UsuarioModel, DespesaModel e CategoriaModel', () 
         await expect(DespesaModel.deletar(99, DONO)).resolves.toBe(false);
     });
 
+    it('DespesaModel.listarUltimas filtra por usuario_id e respeita limite', async () => {
+        pool.query.mockResolvedValueOnce({ rows: [{ id: 12, descricao: 'Café' }] });
+        const lista = await DespesaModel.listarUltimas(DONO, 3);
+
+        expect(lista).toEqual([{ id: 12, descricao: 'Café' }]);
+        expect(pool.query.mock.calls[0][1]).toEqual([DONO, 3]);
+    });
+
+    it('DespesaModel.resumoPorUsuario soma em centavos inteiros sem erro de ponto flutuante', async () => {
+        pool.query.mockResolvedValueOnce({
+            rows: [
+                { tipo: 'ENTRADA', categoria: 'Salário', valor: '0.30' },
+                { tipo: 'SAIDA', categoria: 'Alimentação', valor: '0.10' },
+                { tipo: 'SAIDA', categoria: 'Mercado', valor: '0.20' }
+            ]
+        });
+
+        const resumo = await DespesaModel.resumoPorUsuario(DONO, { mes: '2026-12' });
+        expect(resumo).toEqual({
+            quantidade: 3,
+            totalEntradas: 0.3,
+            totalSaidas: 0.3,
+            saldo: 0,
+            porCategoria: { Alimentação: 0.1, Mercado: 0.2 },
+            porCategoriaEntrada: { Salário: 0.3 }
+        });
+        expect(pool.query.mock.calls[0][1]).toEqual([DONO, '2026-12']);
+    });
+
+    it('DespesaModel.deletarUltima remove o registro mais recente do dono ou retorna null', async () => {
+        pool.query.mockResolvedValueOnce({ rows: [] });
+        await expect(DespesaModel.deletarUltima(DONO)).resolves.toBeNull();
+
+        pool.query
+            .mockResolvedValueOnce({ rows: [{ id: 25, descricao: 'Uber', valor: '22.00' }] })
+            .mockResolvedValueOnce({ rowCount: 1 });
+        const removido = await DespesaModel.deletarUltima(DONO);
+        expect(removido).toEqual({ id: 25, descricao: 'Uber', valor: '22.00' });
+        expect(pool.query.mock.calls[2][1]).toEqual([25, DONO]);
+    });
+
     it('CategoriaModel.atualizar e deletar devolvem null / false quando não encontra', async () => {
         pool.query.mockResolvedValueOnce({ rows: [] });
         await expect(CategoriaModel.atualizar(42, DONO, {
